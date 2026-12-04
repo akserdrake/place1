@@ -21,11 +21,14 @@ export type Data = {
 	spins: number,
 	discovered: { [string]: boolean },
 	totalCaught: number,
+	energy: number,
+	energyCharge: number,
+	bestHeight: number,
 }
 
 local DataService = {}
 
-local STORE_NAME = "AbismoData_v1"
+local STORE_NAME = "CieloData_v1"
 local AUTOSAVE = 120
 
 local store: DataStore? = nil
@@ -39,12 +42,15 @@ local function defaultData(): Data
 		coins = 0,
 		creatures = {},
 		nextUid = 1,
-		upgrades = { oxygen = 0, sanctuary = 0, nest = 0 },
+		upgrades = { cannon = 0, generator = 0, sanctuary = 0, nest = 0 },
 		nest = {},
 		rouletteCharge = 0,
 		spins = 1, -- primera tirada gratis
 		discovered = {},
 		totalCaught = 0,
+		energy = 1, -- un lanzamiento potenciado de regalo
+		energyCharge = 0,
+		bestHeight = 0,
 	}
 end
 
@@ -148,7 +154,9 @@ function DataService.push(player: Player)
 		slots = Config.Sanctuary.baseSlots + data.upgrades.sanctuary * Config.Sanctuary.perLevel,
 		streak = s.streak or 0,
 		streakExpires = s.streakExpires,
-		inBell = s.inBell == true,
+		energy = data.energy,
+		energyMax = Config.energyMax(data.upgrades.generator),
+		bestHeight = data.bestHeight,
 		serverTime = workspace:GetServerTimeNow(),
 	})
 end

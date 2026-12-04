@@ -11,7 +11,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local State = require(script.Parent.State)
 local Reveal = require(script.Parent.Reveal)
-local DiveController = require(script.Parent.DiveController)
+local FlightController = require(script.Parent.FlightController)
 
 local UI = {}
 
@@ -710,11 +710,20 @@ local function buildHud()
 	local bar = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(255, 160, 40), BorderSizePixel = 0 }, barBg)
 	corner(bar, 3)
 
-	-- Indicador AFK
-	local afk = label(gui, "🔔 Modo AFK · pesca automática (la racha no sube)", UDim2.fromOffset(420, 28), UDim2.new(0.5, -210, 0, 84), Color3.fromRGB(180, 230, 255), {
-		Visible = false,
-		TextStrokeTransparency = 0.3,
-	})
+	-- Energía (se carga también estando AFK)
+	local energy = new("Frame", {
+		Size = UDim2.fromOffset(150, 58),
+		Position = UDim2.fromOffset(12, 130),
+		BackgroundColor3 = DARK,
+		BackgroundTransparency = 0.2,
+	}, gui)
+	corner(energy, 14)
+	stroke(energy, Color3.fromRGB(80, 200, 255), 2)
+	local energyText = label(energy, "⚡ 0/3", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 4), Color3.fromRGB(150, 230, 255))
+	local eBg = new("Frame", { Size = UDim2.new(1, -16, 0, 8), Position = UDim2.fromOffset(8, 38), BackgroundColor3 = Color3.fromRGB(10, 30, 50), BorderSizePixel = 0 }, energy)
+	corner(eBg, 4)
+	local eFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(80, 200, 255), BorderSizePixel = 0 }, eBg)
+	corner(eFill, 4)
 
 	-- Bordes de fuego con racha máxima
 	local fire = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, gui)
@@ -731,8 +740,8 @@ local function buildHud()
 		}, f)
 	end
 
-	-- Inmersión: oxígeno y profundidad
-	local dive = new("Frame", {
+	-- Vuelo: altura y capa
+	local flight = new("Frame", {
 		Size = UDim2.fromOffset(340, 74),
 		Position = UDim2.new(0.5, 0, 1, -150),
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -740,13 +749,31 @@ local function buildHud()
 		BackgroundTransparency = 0.25,
 		Visible = false,
 	}, gui)
-	corner(dive, 16)
-	local depthText = label(dive, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 4), Color3.new(1, 1, 1))
-	local oxyBg = new("Frame", { Size = UDim2.new(1, -20, 0, 24), Position = UDim2.fromOffset(10, 40), BackgroundColor3 = Color3.fromRGB(10, 30, 50), BorderSizePixel = 0 }, dive)
-	corner(oxyBg, 10)
-	local oxy = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = ACCENT, BorderSizePixel = 0 }, oxyBg)
-	corner(oxy, 10)
-	local oxyText = label(oxyBg, "", UDim2.fromScale(1, 1), UDim2.new(), Color3.new(1, 1, 1), { ZIndex = 2, TextStrokeTransparency = 0.4 })
+	corner(flight, 16)
+	local heightText = label(flight, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 4), Color3.new(1, 1, 1))
+	local hBg = new("Frame", { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 42), BackgroundColor3 = Color3.fromRGB(10, 30, 50), BorderSizePixel = 0 }, flight)
+	corner(hBg, 8)
+	local skyTop = Config.Layers[#Config.Layers].top
+	for _, layer in Config.Layers do
+		new("Frame", {
+			Size = UDim2.new(0, 2, 1, 0),
+			Position = UDim2.fromScale(layer.bottom / skyTop, 0),
+			BackgroundColor3 = layer.color,
+			BorderSizePixel = 0,
+			ZIndex = 3,
+		}, hBg)
+	end
+	local hFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = ACCENT, BorderSizePixel = 0 }, hBg)
+	corner(hFill, 8)
+	local recordMark = new("TextLabel", {
+		Size = UDim2.fromOffset(20, 20),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.fromScale(0, 0),
+		BackgroundTransparency = 1,
+		Text = "🏁",
+		TextScaled = true,
+		ZIndex = 4,
+	}, hBg)
 
 	-- Mensajes
 	toastLabel = label(gui, "", UDim2.fromOffset(520, 40), UDim2.new(0.5, -260, 1, -200), Color3.new(1, 1, 1), {
@@ -775,7 +802,7 @@ local function buildHud()
 			streak.Visible = true
 			streakText.Text = string.format("🔥 RACHA ×%s", tostring(Config.streakMultiplier(lvl)))
 			local left = data.streakExpires - State.serverNow()
-			if player:GetAttribute("Diving") then
+			if player:GetAttribute("Flying") then
 				left = Config.Streak.timeout
 			end
 			bar.Size = UDim2.fromScale(math.clamp(left / Config.Streak.timeout, 0, 1), 1)
@@ -783,23 +810,27 @@ local function buildHud()
 			streak.Visible = false
 		end
 		fire.Visible = lvl >= #Config.Streak.multipliers - 1
-		afk.Visible = player:GetAttribute("InBell") == true
+		-- Energía
+		local e = (player:GetAttribute("Energy") :: number?) or (data and data.energy) or 0
+		local emax = (player:GetAttribute("EnergyMax") :: number?) or (data and data.energyMax) or 3
+		energyText.Text = string.format("⚡ %d/%d", e, emax)
+		eFill.Size = UDim2.fromScale((player:GetAttribute("EnergyProgress") :: number?) or 0, 1)
 
-		-- Inmersión
-		local depth = DiveController.depth()
-		if player:GetAttribute("Diving") and depth then
-			dive.Visible = true
-			local zi = Config.zoneForDepth(depth)
-			local zoneName = if zi then Config.Zones[zi].name else "Superficie"
-			depthText.Text = string.format("↓ %d m · %s", math.floor(depth), zoneName)
-			local o = (player:GetAttribute("Oxygen") :: number?) or 0
-			local om = (player:GetAttribute("OxygenMax") :: number?) or 1
-			local k = math.clamp(o / om, 0, 1)
-			oxy.Size = UDim2.fromScale(k, 1)
-			oxy.BackgroundColor3 = if k < 0.3 then Color3.fromRGB(255, 70, 70):Lerp(ACCENT, (math.sin(os.clock() * 10) + 1) / 2 * 0.3) else ACCENT
-			oxyText.Text = string.format("Oxígeno %ds", math.ceil(o))
+		-- Vuelo
+		local h = FlightController.height()
+		if FlightController.isFlying() and h then
+			flight.Visible = true
+			local li = Config.layerForHeight(h)
+			local layerName = if li then Config.Layers[li].name elseif h < Config.Layers[1].bottom then "Suelo" else "Más allá"
+			local c = FlightController.combo()
+			heightText.Text = string.format("↑ %d m · %s%s", math.max(0, math.floor(h)), layerName, if c > 1 then "  · ×" .. c else "")
+			hFill.Size = UDim2.fromScale(math.clamp(h / skyTop, 0, 1), 1)
+			hFill.BackgroundColor3 = if li then Config.Layers[li].color else ACCENT
+			local best = data and data.bestHeight or 0
+			recordMark.Visible = best > 0
+			recordMark.Position = UDim2.fromScale(math.clamp(best / skyTop, 0, 1), 0)
 		else
-			dive.Visible = false
+			flight.Visible = false
 		end
 	end)
 end
@@ -899,8 +930,11 @@ function UI.init()
 		end
 	end)
 
-	Remotes.event("DiveEnded").OnClientEvent:Connect(function(info)
-		local text = string.format("⬆ %d m · %d capturas", info.depth, info.catches)
+	Remotes.event("FlightEnded").OnClientEvent:Connect(function(info)
+		local text = string.format("%s%d m · %d capturas", if info.record then "🏁 ¡RÉCORD! " else "", info.height, info.catches)
+		if info.ringCoins > 0 then
+			text ..= string.format(" · +%s 💰", Config.formatNumber(info.ringCoins))
+		end
 		if info.counted then
 			text ..= string.format(" · 🔥 Racha ×%s", tostring(Config.streakMultiplier(info.streak)))
 		end

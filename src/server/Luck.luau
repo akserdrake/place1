@@ -46,10 +46,10 @@ function Luck.boostCreatureWeights(spawns: { [string]: number }, luck: number): 
 	return out
 end
 
--- Criatura de una zona (con suerte opcional)
-function Luck.creatureFromZone(zoneIndex: number, luck: number?): string
-	local zone = Config.Zones[zoneIndex]
-	local weights = if luck and luck > 1 then Luck.boostCreatureWeights(zone.spawns, luck) else zone.spawns
+-- Criatura de una capa del cielo (con suerte opcional)
+function Luck.creatureFromLayer(layerIndex: number, luck: number?): string
+	local layer = Config.Layers[layerIndex]
+	local weights = if luck and luck > 1 then Luck.boostCreatureWeights(layer.spawns, luck) else layer.spawns
 	return Luck.weighted(weights)
 end
 

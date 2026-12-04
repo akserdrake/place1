@@ -11,11 +11,14 @@ local EVENTS = {
 	"State", -- S->C: datos del jugador (snapshot)
 	"Reveal", -- S->C: revelar una criatura conseguida
 	"Announce", -- S->Todos: anuncio de mítica/secreta
-	"DiveEnded", -- S->C: fin de inmersión (resumen)
+	"FlightEnded", -- S->C: fin del vuelo (resumen)
+	"Ring", -- C->S: atravesó un anillo
+	"EndFlight", -- C->S: el cliente terminó el vuelo (cayendo sin rebotes)
 	"OpenShop", -- S->C: abrir la tienda (ProximityPrompt)
 }
 
 local FUNCTIONS = {
+	"Launch", -- lanzarse desde el cañón
 	"Spin", -- tirar la ruleta
 	"NestStart", -- poner dos criaturas a criar
 	"NestHatch", -- abrir el huevo

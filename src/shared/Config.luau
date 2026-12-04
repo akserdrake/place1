@@ -1,5 +1,5 @@
 --!strict
--- Configuración central del juego: rarezas, criaturas, zonas, recetas y mejoras.
+-- Configuración central del juego: rarezas, criaturas, capas del cielo, recetas y mejoras.
 -- Todo el balance se ajusta aquí.
 
 local Config = {}
@@ -30,8 +30,7 @@ Config.ShinyMultiplier = 3
 Config.ShinyBaseChance = 0.02 -- 2 % por captura, multiplicado por la suerte
 
 ----------------------------------------------------------------------
--- Criaturas
--- shape: pez | medusa | plana | anguila  (ver CreatureModel)
+-- Criaturas (modelos provisionales; shape: pez | medusa | plana | anguila)
 ----------------------------------------------------------------------
 export type Creature = {
 	name: string,
@@ -44,123 +43,149 @@ export type Creature = {
 }
 
 Config.Creatures = {
-	-- Zona 1
-	Burbujin = { name = "Burbujín", rarity = "Comun", shape = "pez", color = Color3.fromRGB(120, 200, 255), accent = Color3.fromRGB(255, 255, 255), size = 2 },
-	Medusin = { name = "Medusín", rarity = "Comun", shape = "medusa", color = Color3.fromRGB(255, 160, 220), accent = Color3.fromRGB(255, 220, 240), size = 2 },
-	PulpitoAzul = { name = "Pulpito Azul", rarity = "Rara", shape = "medusa", color = Color3.fromRGB(40, 90, 255), accent = Color3.fromRGB(120, 220, 255), size = 2.4 },
-	-- Zona 2
-	CangrejoCoral = { name = "Cangrejo Coral", rarity = "Rara", shape = "plana", color = Color3.fromRGB(255, 110, 80), accent = Color3.fromRGB(255, 200, 120), size = 2.6 },
-	AnguilaVoltio = { name = "Anguila Voltio", rarity = "Epica", shape = "anguila", color = Color3.fromRGB(255, 240, 60), accent = Color3.fromRGB(120, 255, 255), size = 3 },
-	RayaSombra = { name = "Raya Sombra", rarity = "Epica", shape = "plana", color = Color3.fromRGB(60, 30, 90), accent = Color3.fromRGB(200, 80, 255), size = 3.2 },
-	-- Zona 3
-	CalamarAbisal = { name = "Calamar Abisal", rarity = "Epica", shape = "medusa", color = Color3.fromRGB(150, 20, 40), accent = Color3.fromRGB(255, 120, 120), size = 3.2 },
-	ReyLinterna = { name = "Rey Linterna", rarity = "Legendaria", shape = "pez", color = Color3.fromRGB(30, 30, 50), accent = Color3.fromRGB(255, 220, 80), size = 3.8 },
-	LeviatanCristal = { name = "Leviatán de Cristal", rarity = "Mitica", shape = "anguila", color = Color3.fromRGB(180, 255, 255), accent = Color3.fromRGB(255, 255, 255), size = 5 },
+	GorrionChispa = { name = "Gorrión Chispa", rarity = "Comun", shape = "pez", color = Color3.fromRGB(240, 170, 90), accent = Color3.fromRGB(255, 240, 200), size = 2 },
+	AbejorroPelusa = { name = "Abejorro Pelusa", rarity = "Comun", shape = "medusa", color = Color3.fromRGB(255, 210, 60), accent = Color3.fromRGB(60, 40, 20), size = 2 },
+	ColibriZafiro = { name = "Colibrí Zafiro", rarity = "Rara", shape = "pez", color = Color3.fromRGB(40, 90, 255), accent = Color3.fromRGB(120, 255, 200), size = 2.2 },
+	OvejaNube = { name = "Oveja Nube", rarity = "Rara", shape = "medusa", color = Color3.fromRGB(245, 245, 255), accent = Color3.fromRGB(180, 200, 255), size = 2.6 },
+	MantaCeleste = { name = "Manta Celeste", rarity = "Epica", shape = "plana", color = Color3.fromRGB(120, 200, 255), accent = Color3.fromRGB(255, 255, 255), size = 3.2 },
+	SerpienteRayo = { name = "Serpiente Rayo", rarity = "Epica", shape = "anguila", color = Color3.fromRGB(255, 240, 60), accent = Color3.fromRGB(120, 220, 255), size = 3 },
+	HalconTormenta = { name = "Halcón Tormenta", rarity = "Legendaria", shape = "pez", color = Color3.fromRGB(60, 60, 90), accent = Color3.fromRGB(150, 220, 255), size = 3.6 },
+	BallenaAurora = { name = "Ballena Aurora", rarity = "Legendaria", shape = "plana", color = Color3.fromRGB(80, 255, 170), accent = Color3.fromRGB(200, 120, 255), size = 4.5 },
+	DragonBoreal = { name = "Dragón Boreal", rarity = "Mitica", shape = "anguila", color = Color3.fromRGB(150, 255, 230), accent = Color3.fromRGB(255, 120, 220), size = 5 },
+	MedusaEstelar = { name = "Medusa Estelar", rarity = "Mitica", shape = "medusa", color = Color3.fromRGB(40, 20, 90), accent = Color3.fromRGB(255, 230, 120), size = 4.5 },
 	-- Secretas (solo por cría)
-	FenixMarino = { name = "Fénix Marino", rarity = "Secreta", shape = "pez", color = Color3.fromRGB(255, 90, 20), accent = Color3.fromRGB(255, 240, 120), size = 4.5, secret = true },
-	DragonCoral = { name = "Dragón de Coral", rarity = "Secreta", shape = "anguila", color = Color3.fromRGB(255, 70, 140), accent = Color3.fromRGB(120, 255, 180), size = 5, secret = true },
-	KrakenEstelar = { name = "Kraken Estelar", rarity = "Secreta", shape = "medusa", color = Color3.fromRGB(30, 20, 80), accent = Color3.fromRGB(150, 200, 255), size = 5, secret = true },
+	FenixSolar = { name = "Fénix Solar", rarity = "Secreta", shape = "pez", color = Color3.fromRGB(255, 90, 20), accent = Color3.fromRGB(255, 240, 120), size = 4.5, secret = true },
+	QuimeraNebulosa = { name = "Quimera Nebulosa", rarity = "Secreta", shape = "plana", color = Color3.fromRGB(180, 60, 255), accent = Color3.fromRGB(255, 150, 220), size = 4.5, secret = true },
+	TitanEstelar = { name = "Titán Estelar", rarity = "Secreta", shape = "anguila", color = Color3.fromRGB(20, 20, 40), accent = Color3.fromRGB(120, 200, 255), size = 5.5, secret = true },
 } :: { [string]: Creature }
 
 ----------------------------------------------------------------------
--- Abismo y zonas
+-- Capas del cielo (alturas en studs sobre el suelo)
 ----------------------------------------------------------------------
-Config.Abyss = {
-	center = Vector3.new(0, 0, 0),
-	halfWidth = 45, -- el pozo mide 90x90 studs
-	depth = 600, -- fondo en Y = -600
-	fallSpeed = 22, -- velocidad máxima de caída dentro del pozo (studs/s)
-	captureRadius = 9, -- distancia a la que el cliente pide capturar
-	serverCaptureRadius = 16, -- tolerancia del servidor (lag)
-	creaturesPerZone = 28,
-}
-
-export type Zone = {
+export type Layer = {
 	name: string,
-	top: number, -- profundidad positiva (studs bajo la superficie)
 	bottom: number,
+	top: number,
 	color: Color3,
 	spawns: { [string]: number }, -- id de criatura -> peso
+	creatures: number,
+	rings: number,
+	clouds: number,
+	hazards: number,
 }
 
-Config.Zones = {
+Config.Layers = {
 	{
-		name = "Arrecife Brillante",
-		top = 15,
-		bottom = 200,
-		color = Color3.fromRGB(40, 170, 220),
-		spawns = { Burbujin = 55, Medusin = 35, PulpitoAzul = 10 },
+		name = "Prado",
+		bottom = 25,
+		top = 250,
+		color = Color3.fromRGB(120, 220, 120),
+		spawns = { GorrionChispa = 55, AbejorroPelusa = 35, ColibriZafiro = 10 },
+		creatures = 40, rings = 8, clouds = 4, hazards = 0,
 	},
 	{
-		name = "Cueva Coral",
-		top = 200,
-		bottom = 400,
-		color = Color3.fromRGB(120, 60, 200),
-		spawns = { Medusin = 20, PulpitoAzul = 30, CangrejoCoral = 30, AnguilaVoltio = 12, RayaSombra = 8 },
+		name = "Nubes",
+		bottom = 250,
+		top = 650,
+		color = Color3.fromRGB(200, 230, 255),
+		spawns = { AbejorroPelusa = 15, ColibriZafiro = 30, OvejaNube = 35, MantaCeleste = 15, SerpienteRayo = 5 },
+		creatures = 45, rings = 10, clouds = 8, hazards = 0,
 	},
 	{
-		name = "Fosa Abisal",
-		top = 400,
-		bottom = 590,
-		color = Color3.fromRGB(150, 20, 60),
-		spawns = { CangrejoCoral = 30, AnguilaVoltio = 20, RayaSombra = 20, CalamarAbisal = 20, ReyLinterna = 8, LeviatanCristal = 2 },
+		name = "Tormenta",
+		bottom = 650,
+		top = 1150,
+		color = Color3.fromRGB(120, 100, 200),
+		spawns = { OvejaNube = 20, MantaCeleste = 30, SerpienteRayo = 35, HalconTormenta = 15 },
+		creatures = 45, rings = 10, clouds = 5, hazards = 8,
 	},
-} :: { Zone }
+	{
+		name = "Aurora",
+		bottom = 1150,
+		top = 1750,
+		color = Color3.fromRGB(80, 255, 170),
+		spawns = { SerpienteRayo = 25, HalconTormenta = 35, BallenaAurora = 30, DragonBoreal = 10 },
+		creatures = 40, rings = 10, clouds = 4, hazards = 6,
+	},
+	{
+		name = "Espacio",
+		bottom = 1750,
+		top = 2600,
+		color = Color3.fromRGB(150, 100, 255),
+		spawns = { HalconTormenta = 25, BallenaAurora = 35, DragonBoreal = 25, MedusaEstelar = 15 },
+		creatures = 40, rings = 10, clouds = 0, hazards = 10,
+	},
+} :: { Layer }
 
 ----------------------------------------------------------------------
--- Oxígeno
+-- Lanzamiento y vuelo
 ----------------------------------------------------------------------
-Config.Oxygen = {
-	base = 14, -- segundos
-	perLevel = 4,
+Config.Launch = {
+	padPosition = Vector3.new(0, 0, 0),
+	padRadius = 12,
+	columnRadius = 60, -- radio de la zona de vuelo sobre el cañón
+	gravity = 55, -- gravedad durante el vuelo (más suave que la normal)
+	baseSpeed = 115, -- velocidad vertical inicial
+	speedPerLevel = 14, -- por nivel de cañón
+	perfectBonus = 1.15, -- soltar con la barra casi llena
+	steerSpeed = 45, -- velocidad lateral
+	ringBoost = 85, -- impulso de un anillo
+	comboBoost = 8, -- impulso extra por cada anillo seguido
+	cloudBounce = 95, -- rebote de nube
+	hazardSlow = -25, -- velocidad vertical tras chocar con un obstáculo
+	fallGrace = 2.5, -- segundos cayendo sin rebotar antes de volver al suelo
+	captureRadius = 12,
+	serverCaptureRadius = 24,
+	goldenChance = 0.35, -- probabilidad de que una capa tenga anillo dorado activo
+	goldenRespawn = 60,
 }
 
 ----------------------------------------------------------------------
--- Racha de buceo (premia jugar activo)
+-- Energía (se carga estando AFK; potencia los lanzamientos)
+----------------------------------------------------------------------
+Config.Energy = {
+	chargeTime = 120, -- segundos por unidad
+	timePerLevel = 10, -- el generador carga más rápido
+	minChargeTime = 45,
+	baseMax = 3,
+	maxPerLevel = 1,
+	launchMultiplier = 1.5, -- un lanzamiento potenciado sale un 50 % más rápido
+}
+
+----------------------------------------------------------------------
+-- Racha (premia jugar activo)
 ----------------------------------------------------------------------
 Config.Streak = {
 	multipliers = { 1, 1.25, 1.5, 2, 3 }, -- índice = nivel de racha + 1
-	minDepth = 40, -- hay que bajar al menos esto para que cuente
-	timeout = 180, -- segundos sin bucear antes de perder la racha
-}
-
-----------------------------------------------------------------------
--- Campana AFK
-----------------------------------------------------------------------
-Config.Bell = {
-	cycle = 30, -- segundos por bajada
-	catchChance = 0.6, -- probabilidad de atrapar algo por bajada
-	zones = { 1, 2 }, -- zonas que alcanza
-	count = 4,
+	minHeight = 150, -- hay que subir al menos esto para que cuente
+	timeout = 180, -- segundos sin lanzarse antes de perder la racha
 }
 
 ----------------------------------------------------------------------
 -- Nido (cría)
 ----------------------------------------------------------------------
 Config.Nest = {
-	baseTime = 60, -- segundos
+	baseTime = 60,
 	perLevel = 8,
 	minTime = 15,
-	mutateUpChance = 0.22, -- sube una rareza
-	mutateUp2Chance = 0.04, -- sube dos rarezas
-	recipeChance = 0.30, -- si la pareja es una receta secreta
+	mutateUpChance = 0.22,
+	mutateUp2Chance = 0.04,
+	recipeChance = 0.30,
 }
 
--- Recetas secretas: pareja (sin orden) -> criatura secreta
 Config.Recipes = {
-	{ a = "ReyLinterna", b = "AnguilaVoltio", result = "FenixMarino" },
-	{ a = "CangrejoCoral", b = "CalamarAbisal", result = "DragonCoral" },
-	{ a = "LeviatanCristal", b = "RayaSombra", result = "KrakenEstelar" },
+	{ a = "HalconTormenta", b = "SerpienteRayo", result = "FenixSolar" },
+	{ a = "OvejaNube", b = "MantaCeleste", result = "QuimeraNebulosa" },
+	{ a = "DragonBoreal", b = "BallenaAurora", result = "TitanEstelar" },
 }
 
 ----------------------------------------------------------------------
 -- Ruleta
 ----------------------------------------------------------------------
 Config.Roulette = {
-	chargeTime = 15 * 60, -- segundos para una tirada gratis
-	activeMultiplier = 2, -- carga el doble de rápido buceando / con racha
+	chargeTime = 15 * 60,
+	activeMultiplier = 2,
 	maxSpins = 3,
-	-- El orden importa: el Mítico está entre premios normales para el "casi".
 	segments = {
 		{ label = "Común", kind = "rarity", value = "Comun", weight = 30 },
 		{ label = "500 💰", kind = "coins", value = 500, weight = 20 },
@@ -185,12 +210,13 @@ export type Upgrade = {
 }
 
 Config.Upgrades = {
-	oxygen = { name = "Oxígeno", description = "+4 s de oxígeno por nivel", maxLevel = 12, baseCost = 150, growth = 1.8 },
+	cannon = { name = "Cañón", description = "Lanzamientos más potentes", maxLevel = 15, baseCost = 150, growth = 1.7 },
+	generator = { name = "Generador", description = "Más energía y carga más rápida", maxLevel = 8, baseCost = 400, growth = 2.0 },
 	sanctuary = { name = "Santuario", description = "+2 huecos que generan dinero", maxLevel = 10, baseCost = 300, growth = 2.0 },
 	nest = { name = "Nido", description = "Crías 8 s más rápidas", maxLevel = 6, baseCost = 500, growth = 2.2 },
 } :: { [string]: Upgrade }
 
-Config.UpgradeOrder = { "oxygen", "sanctuary", "nest" }
+Config.UpgradeOrder = { "cannon", "generator", "sanctuary", "nest" }
 
 Config.Sanctuary = {
 	baseSlots = 3,
@@ -198,7 +224,7 @@ Config.Sanctuary = {
 	maxInventory = 150,
 }
 
-Config.SellSeconds = 30 -- vender = ingresos de 30 s
+Config.SellSeconds = 30
 
 ----------------------------------------------------------------------
 -- Utilidades
@@ -219,13 +245,33 @@ function Config.streakMultiplier(level: number): number
 	return m[math.clamp(level + 1, 1, #m)]
 end
 
-function Config.zoneForDepth(depth: number): number?
-	for i, z in Config.Zones do
-		if depth >= z.top and depth < z.bottom then
+function Config.layerForHeight(h: number): number?
+	for i, l in Config.Layers do
+		if h >= l.bottom and h < l.top then
 			return i
 		end
 	end
 	return nil
+end
+
+function Config.energyMax(level: number): number
+	return Config.Energy.baseMax + level * Config.Energy.maxPerLevel
+end
+
+function Config.energyChargeTime(level: number): number
+	return math.max(Config.Energy.minChargeTime, Config.Energy.chargeTime - level * Config.Energy.timePerLevel)
+end
+
+function Config.launchSpeed(cannonLevel: number, power: number, boosted: boolean): number
+	local L = Config.Launch
+	local v = (L.baseSpeed + cannonLevel * L.speedPerLevel) * power
+	if power >= 0.95 then
+		v *= L.perfectBonus
+	end
+	if boosted then
+		v *= Config.Energy.launchMultiplier
+	end
+	return v
 end
 
 function Config.formatNumber(n: number): string

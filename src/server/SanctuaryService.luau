@@ -99,6 +99,26 @@ function SanctuaryService.refreshDisplay(player: Player)
 	end
 end
 
+-- Generador: carga energía siempre que estés en el servidor (también AFK)
+function SanctuaryService.chargeEnergy(player: Player, data: DataService.Data, dt: number)
+	local level = data.upgrades.generator
+	local max = Config.energyMax(level)
+	local chargeTime = Config.energyChargeTime(level)
+	if data.energy >= max then
+		data.energyCharge = 0
+	else
+		data.energyCharge += dt
+		if data.energyCharge >= chargeTime then
+			data.energyCharge -= chargeTime
+			data.energy += 1
+			DataService.push(player)
+		end
+	end
+	player:SetAttribute("Energy", data.energy)
+	player:SetAttribute("EnergyMax", max)
+	player:SetAttribute("EnergyProgress", if data.energy >= max then 1 else data.energyCharge / chargeTime)
+end
+
 local function onBuy(player: Player, key: any)
 	local data = DataService.get(player)
 	if not data or typeof(key) ~= "string" or not Config.Upgrades[key] then
@@ -168,6 +188,7 @@ function SanctuaryService.init(builtPlots: { Model }, shop: BasePart)
 					player:SetAttribute("Coins", data.coins)
 					player:SetAttribute("Income", income)
 					RouletteService.charge(player, 1)
+					SanctuaryService.chargeEnergy(player, data, 1)
 					SanctuaryService.refreshDisplay(player)
 				end
 			end

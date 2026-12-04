@@ -6,7 +6,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
-local DiveService = require(script.Parent.DiveService)
+local FlightService = require(script.Parent.FlightService)
 local Luck = require(script.Parent.Luck)
 
 local RouletteService = {}
@@ -65,7 +65,7 @@ function RouletteService.charge(player: Player, dt: number)
 		data.rouletteCharge = 0
 		return
 	end
-	local rate = if DiveService.isActive(player) then R.activeMultiplier else 1
+	local rate = if FlightService.isActive(player) then R.activeMultiplier else 1
 	data.rouletteCharge += dt * rate
 	if data.rouletteCharge >= R.chargeTime then
 		data.rouletteCharge -= R.chargeTime
