@@ -8,17 +8,15 @@ Remotes.init()
 
 local MapBuilder = require(script.MapBuilder)
 local DataService = require(script.DataService)
-local FlightService = require(script.FlightService)
-local NestService = require(script.NestService)
+local PortalService = require(script.PortalService)
 local RouletteService = require(script.RouletteService)
 local SanctuaryService = require(script.SanctuaryService)
 
 local built = MapBuilder.build()
 
 DataService.init()
-FlightService.init()
-NestService.init()
+PortalService.init()
 RouletteService.init()
-SanctuaryService.init(built.plots, built.shop)
+SanctuaryService.init(built.plots)
 
-print("[Cielo] Servidor listo")
+print("[Portales] Servidor listo")

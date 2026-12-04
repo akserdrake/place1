@@ -1,12 +1,11 @@
 --!strict
--- Ruleta: una tirada gratis cada X minutos (carga el doble de rápido jugando activo).
+-- Ruleta: una tirada gratis cada X minutos (carga el doble de rápido si estás conjurando).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
-local FlightService = require(script.Parent.FlightService)
 local Luck = require(script.Parent.Luck)
 
 local RouletteService = {}
@@ -32,7 +31,7 @@ local function onSpin(player: Player)
 		return { ok = false, msg = "No te quedan tiradas" }
 	end
 	data.spins -= 1
-	local luck = DataService.multiplier(player)
+	local luck = DataService.multiplier(player) * Config.wandLuck(data.upgrades.wand)
 	local index = pickSegment(luck)
 	local seg = R.segments[index]
 	local result: { [string]: any } = { ok = true, index = index }
@@ -65,7 +64,8 @@ function RouletteService.charge(player: Player, dt: number)
 		data.rouletteCharge = 0
 		return
 	end
-	local rate = if FlightService.isActive(player) then R.activeMultiplier else 1
+	local last = DataService.session(player).lastRoll
+	local rate = if last and os.clock() - last < 30 then R.activeMultiplier else 1
 	data.rouletteCharge += dt * rate
 	if data.rouletteCharge >= R.chargeTime then
 		data.rouletteCharge -= R.chargeTime

@@ -1,5 +1,5 @@
 --!strict
--- Interfaz: HUD (dinero, racha, oxígeno) + 3 botones (Criaturas, Nido, Ruleta) + Tienda.
+-- Interfaz: HUD (dinero, racha, maná, récord) + 3 botones (Criaturas, Ruleta, Tienda).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -11,7 +11,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local State = require(script.Parent.State)
 local Reveal = require(script.Parent.Reveal)
-local FlightController = require(script.Parent.FlightController)
+local PortalController = require(script.Parent.PortalController)
 
 local UI = {}
 
@@ -19,7 +19,6 @@ local player = Players.LocalPlayer
 local FONT = Enum.Font.FredokaOne
 local DARK = Color3.fromRGB(18, 24, 40)
 local PANEL = Color3.fromRGB(28, 36, 58)
-local ACCENT = Color3.fromRGB(80, 200, 255)
 
 local gui: ScreenGui
 local panels: { [string]: Frame } = {}
@@ -223,7 +222,7 @@ end
 ----------------------------------------------------------------------
 local creaturesKey = ""
 local function buildCreaturesPanel()
-	local p = makePanel("Criaturas", "🐟 Mis criaturas", Color3.fromRGB(120, 220, 255))
+	local p = makePanel("Criaturas", "🐾 Mis criaturas", Color3.fromRGB(120, 220, 255))
 	local content = p:FindFirstChild("Content") :: Frame
 	local info = label(content, "", UDim2.new(1, 0, 0, 26), UDim2.fromOffset(0, 0), Color3.fromRGB(200, 210, 230), { TextXAlignment = Enum.TextXAlignment.Left })
 	local scroll = new("ScrollingFrame", {
@@ -249,7 +248,7 @@ local function buildCreaturesPanel()
 				discovered += 1
 			end
 		end
-		info.Text = string.format("Santuario: %d huecos · Descubiertas: %d/%d · Vende con doble toque", data.slots, discovered, total)
+		info.Text = string.format("Pedestales: %d · Descubiertas: %d/%d · Vende con doble toque", data.slots, discovered, total)
 
 		local list = sortedCreatures()
 		local keyParts = {}
@@ -269,7 +268,7 @@ local function buildCreaturesPanel()
 		end
 		if #list == 0 then
 			local empty = new("Frame", { BackgroundTransparency = 1 }, scroll)
-			label(empty, "¡Salta al abismo para atrapar criaturas!", UDim2.fromScale(1, 1), UDim2.new(), nil)
+			label(empty, "¡Pulsa CONJURAR para conseguir criaturas!", UDim2.fromScale(1, 1), UDim2.new(), nil)
 			return
 		end
 		for i, c in list do
@@ -309,189 +308,6 @@ local function buildCreaturesPanel()
 			end)
 		end
 	end
-end
-
-----------------------------------------------------------------------
--- Panel: Nido
-----------------------------------------------------------------------
-local function buildNestPanel()
-	local p = makePanel("Nido", "🥚 Nido", Color3.fromRGB(255, 200, 90))
-	local content = p:FindFirstChild("Content") :: Frame
-
-	-- Modo selección
-	local pick = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, content)
-	local slots = {}
-	for i = 1, 2 do
-		local s = new("Frame", {
-			Size = UDim2.new(0.4, -10, 0, 120),
-			Position = UDim2.new(if i == 1 then 0 else 0.6, if i == 1 then 0 else 10, 0, 0),
-			BackgroundColor3 = DARK,
-		}, pick)
-		corner(s, 16)
-		stroke(s, Color3.fromRGB(255, 200, 90), 2)
-		slots[i] = s
-	end
-	label(pick, "+", UDim2.new(0.2, 0, 0, 60), UDim2.new(0.4, 0, 0, 30), Color3.fromRGB(255, 200, 90))
-	local breedBtn = button(pick, "🥚 CRIAR", UDim2.new(0.5, 0, 0, 44), UDim2.new(0.25, 0, 0, 128), Color3.fromRGB(255, 160, 40))
-	label(pick, "Toca dos criaturas. Algunas parejas dan criaturas SECRETAS…", UDim2.new(1, 0, 0, 20), UDim2.fromOffset(0, 178), Color3.fromRGB(200, 210, 230))
-	local list = new("ScrollingFrame", {
-		Size = UDim2.new(1, 0, 1, -206),
-		Position = UDim2.fromOffset(0, 204),
-		BackgroundTransparency = 1,
-		ScrollBarThickness = 8,
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.new(),
-	}, pick)
-	new("UIGridLayout", { CellSize = UDim2.fromOffset(140, 40), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder }, list)
-
-	-- Modo incubando
-	local incubate = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, content)
-	local egg = new("Frame", {
-		Size = UDim2.fromOffset(130, 170),
-		Position = UDim2.new(0.5, 0, 0, 20),
-		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = Color3.fromRGB(250, 240, 220),
-	}, incubate)
-	new("UICorner", { CornerRadius = UDim.new(1, 0) }, egg)
-	local timer = label(incubate, "", UDim2.new(1, 0, 0, 40), UDim2.fromOffset(0, 200), Color3.new(1, 1, 1))
-	local hatchBtn = button(incubate, "¡ABRIR HUEVO!", UDim2.new(0.6, 0, 0, 54), UDim2.new(0.2, 0, 0, 250), Color3.fromRGB(255, 160, 40))
-
-	local selected: { number } = {}
-
-	local function renderSlots()
-		local data = State.data
-		for i = 1, 2 do
-			local s = slots[i]
-			for _, ch in s:GetChildren() do
-				if ch:IsA("ViewportFrame") or ch:IsA("TextLabel") then
-					ch:Destroy()
-				end
-			end
-			local uid = selected[i]
-			local found = nil
-			if uid and data then
-				for _, c in data.creatures do
-					if c.uid == uid then
-						found = c
-					end
-				end
-			end
-			if found then
-				staticViewport(found.id, found.shiny, s, UDim2.new(1, 0, 1, -24), UDim2.new())
-				label(s, Config.Creatures[found.id].name, UDim2.new(1, -8, 0, 22), UDim2.new(0, 4, 1, -24), rarityOf(found.id).color)
-			else
-				label(s, "Elige criatura", UDim2.new(1, -10, 0, 30), UDim2.new(0, 5, 0.5, -15), Color3.fromRGB(150, 160, 180))
-			end
-		end
-	end
-
-	local listKey = ""
-	local function renderList()
-		local data = State.data
-		if not data then
-			return
-		end
-		local creatures = sortedCreatures()
-		local parts = {}
-		for _, c in creatures do
-			table.insert(parts, c.uid)
-		end
-		local key = table.concat(parts, ",")
-		if key == listKey then
-			return
-		end
-		listKey = key
-		for _, ch in list:GetChildren() do
-			if ch:IsA("TextButton") then
-				ch:Destroy()
-			end
-		end
-		for i, c in creatures do
-			local rarity = rarityOf(c.id)
-			local b = button(list, (if c.shiny then "✨" else "") .. Config.Creatures[c.id].name, UDim2.new(), UDim2.new(), DARK)
-			b.LayoutOrder = i
-			b.TextColor3 = rarity.color
-			b.MouseButton1Click:Connect(function()
-				if selected[1] == c.uid or selected[2] == c.uid then
-					return
-				end
-				if not selected[1] then
-					selected[1] = c.uid
-				elseif not selected[2] then
-					selected[2] = c.uid
-				else
-					selected[1] = selected[2]
-					selected[2] = c.uid
-				end
-				renderSlots()
-			end)
-		end
-	end
-
-	for i = 1, 2 do
-		local s = slots[i]
-		local clickArea = new("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 3 }, s)
-		clickArea.MouseButton1Click:Connect(function()
-			selected[i] = nil
-			renderSlots()
-		end)
-	end
-
-	breedBtn.MouseButton1Click:Connect(function()
-		if not selected[1] or not selected[2] then
-			toast("Elige dos criaturas", Color3.fromRGB(255, 200, 120))
-			return
-		end
-		local r = Remotes.func("NestStart"):InvokeServer(selected[1], selected[2])
-		if r and r.ok then
-			selected = {}
-			toast("🥚 ¡Huevo en el nido!", Color3.fromRGB(255, 220, 120))
-		elseif r then
-			toast(r.msg, Color3.fromRGB(255, 120, 120))
-		end
-	end)
-
-	hatchBtn.MouseButton1Click:Connect(function()
-		local r = Remotes.func("NestHatch"):InvokeServer()
-		if r and r.ok then
-			closePanels()
-			Reveal.egg(r.id, r.shiny)
-		elseif r then
-			toast(r.msg, Color3.fromRGB(255, 120, 120))
-		end
-	end)
-
-	refreshers.Nido = function()
-		local data = State.data
-		if not data then
-			return
-		end
-		local incubating = data.nest.readyAt ~= nil
-		pick.Visible = not incubating
-		incubate.Visible = incubating
-		if not incubating then
-			renderSlots()
-			renderList()
-		end
-	end
-
-	-- Contador del huevo
-	RunService.Heartbeat:Connect(function()
-		local data = State.data
-		if not p.Visible or not data or not data.nest.readyAt then
-			return
-		end
-		local left = data.nest.readyAt - State.serverNow()
-		if left > 0 then
-			timer.Text = "Eclosiona en " .. formatTime(left)
-			hatchBtn.Visible = false
-			egg.Rotation = math.sin(os.clock() * 3) * 4
-		else
-			timer.Text = "¡Está listo!"
-			hatchBtn.Visible = true
-			egg.Rotation = math.sin(os.clock() * 18) * 10
-		end
-	end)
 end
 
 ----------------------------------------------------------------------
@@ -710,20 +526,22 @@ local function buildHud()
 	local bar = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(255, 160, 40), BorderSizePixel = 0 }, barBg)
 	corner(bar, 3)
 
-	-- Energía (se carga también estando AFK)
+	-- Maná (se carga también estando AFK) + suerte + récord
 	local energy = new("Frame", {
-		Size = UDim2.fromOffset(150, 58),
+		Size = UDim2.fromOffset(170, 96),
 		Position = UDim2.fromOffset(12, 130),
 		BackgroundColor3 = DARK,
 		BackgroundTransparency = 0.2,
 	}, gui)
 	corner(energy, 14)
-	stroke(energy, Color3.fromRGB(80, 200, 255), 2)
-	local energyText = label(energy, "⚡ 0/3", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 4), Color3.fromRGB(150, 230, 255))
-	local eBg = new("Frame", { Size = UDim2.new(1, -16, 0, 8), Position = UDim2.fromOffset(8, 38), BackgroundColor3 = Color3.fromRGB(10, 30, 50), BorderSizePixel = 0 }, energy)
+	stroke(energy, Color3.fromRGB(180, 110, 255), 2)
+	local energyText = label(energy, "🔮 0/20", UDim2.new(1, -16, 0, 28), UDim2.fromOffset(8, 4), Color3.fromRGB(220, 180, 255))
+	local eBg = new("Frame", { Size = UDim2.new(1, -16, 0, 8), Position = UDim2.fromOffset(8, 36), BackgroundColor3 = Color3.fromRGB(30, 10, 50), BorderSizePixel = 0 }, energy)
 	corner(eBg, 4)
-	local eFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(80, 200, 255), BorderSizePixel = 0 }, eBg)
+	local eFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromRGB(180, 110, 255), BorderSizePixel = 0 }, eBg)
 	corner(eFill, 4)
+	local luckText = label(energy, "", UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 48), Color3.fromRGB(150, 255, 150), { TextXAlignment = Enum.TextXAlignment.Left })
+	local recordText = label(energy, "", UDim2.new(1, -16, 0, 20), UDim2.fromOffset(8, 70), Color3.fromRGB(255, 220, 90), { TextXAlignment = Enum.TextXAlignment.Left })
 
 	-- Bordes de fuego con racha máxima
 	local fire = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, gui)
@@ -739,41 +557,6 @@ local function buildHud()
 			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 1) }),
 		}, f)
 	end
-
-	-- Vuelo: altura y capa
-	local flight = new("Frame", {
-		Size = UDim2.fromOffset(340, 74),
-		Position = UDim2.new(0.5, 0, 1, -150),
-		AnchorPoint = Vector2.new(0.5, 1),
-		BackgroundColor3 = DARK,
-		BackgroundTransparency = 0.25,
-		Visible = false,
-	}, gui)
-	corner(flight, 16)
-	local heightText = label(flight, "", UDim2.new(1, -20, 0, 30), UDim2.fromOffset(10, 4), Color3.new(1, 1, 1))
-	local hBg = new("Frame", { Size = UDim2.new(1, -20, 0, 20), Position = UDim2.fromOffset(10, 42), BackgroundColor3 = Color3.fromRGB(10, 30, 50), BorderSizePixel = 0 }, flight)
-	corner(hBg, 8)
-	local skyTop = Config.Layers[#Config.Layers].top
-	for _, layer in Config.Layers do
-		new("Frame", {
-			Size = UDim2.new(0, 2, 1, 0),
-			Position = UDim2.fromScale(layer.bottom / skyTop, 0),
-			BackgroundColor3 = layer.color,
-			BorderSizePixel = 0,
-			ZIndex = 3,
-		}, hBg)
-	end
-	local hFill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = ACCENT, BorderSizePixel = 0 }, hBg)
-	corner(hFill, 8)
-	local recordMark = new("TextLabel", {
-		Size = UDim2.fromOffset(20, 20),
-		AnchorPoint = Vector2.new(0.5, 1),
-		Position = UDim2.fromScale(0, 0),
-		BackgroundTransparency = 1,
-		Text = "🏁",
-		TextScaled = true,
-		ZIndex = 4,
-	}, hBg)
 
 	-- Mensajes
 	toastLabel = label(gui, "", UDim2.fromOffset(520, 40), UDim2.new(0.5, -260, 1, -200), Color3.new(1, 1, 1), {
@@ -802,35 +585,27 @@ local function buildHud()
 			streak.Visible = true
 			streakText.Text = string.format("🔥 RACHA ×%s", tostring(Config.streakMultiplier(lvl)))
 			local left = data.streakExpires - State.serverNow()
-			if player:GetAttribute("Flying") then
-				left = Config.Streak.timeout
-			end
 			bar.Size = UDim2.fromScale(math.clamp(left / Config.Streak.timeout, 0, 1), 1)
 		else
 			streak.Visible = false
 		end
 		fire.Visible = lvl >= #Config.Streak.multipliers - 1
-		-- Energía
-		local e = (player:GetAttribute("Energy") :: number?) or (data and data.energy) or 0
-		local emax = (player:GetAttribute("EnergyMax") :: number?) or (data and data.energyMax) or 3
-		energyText.Text = string.format("⚡ %d/%d", e, emax)
-		eFill.Size = UDim2.fromScale((player:GetAttribute("EnergyProgress") :: number?) or 0, 1)
+		-- Maná, suerte y récord
+		local e = (player:GetAttribute("Mana") :: number?) or (data and data.mana) or 0
+		local emax = (player:GetAttribute("ManaMax") :: number?) or (data and data.manaMax) or 20
+		energyText.Text = string.format("🔮 Maná %d/%d", e, emax)
+		eFill.Size = UDim2.fromScale((player:GetAttribute("ManaProgress") :: number?) or 0, 1)
+		local luck = (data and data.luck or 1) * Config.streakMultiplier(lvl)
+		luckText.Text = string.format("🍀 Suerte ×%.2f", luck)
+		local best = data and data.bestWorld or 0
+		recordText.Text = if best > 0 then string.format("🏁 Récord: mundo %d", best) else "🏁 Récord: -"
 
-		-- Vuelo
-		local h = FlightController.height()
-		if FlightController.isFlying() and h then
-			flight.Visible = true
-			local li = Config.layerForHeight(h)
-			local layerName = if li then Config.Layers[li].name elseif h < Config.Layers[1].bottom then "Suelo" else "Más allá"
-			local c = FlightController.combo()
-			heightText.Text = string.format("↑ %d m · %s%s", math.max(0, math.floor(h)), layerName, if c > 1 then "  · ×" .. c else "")
-			hFill.Size = UDim2.fromScale(math.clamp(h / skyTop, 0, 1), 1)
-			hFill.BackgroundColor3 = if li then Config.Layers[li].color else ACCENT
-			local best = data and data.bestHeight or 0
-			recordMark.Visible = best > 0
-			recordMark.Position = UDim2.fromScale(math.clamp(best / skyTop, 0, 1), 0)
-		else
-			flight.Visible = false
+		-- Durante el viaje por los portales se esconde el HUD
+		local hide = PortalController.isBusy()
+		money.Visible = not hide
+		energy.Visible = not hide
+		if hide then
+			streak.Visible = false
 		end
 	end)
 end
@@ -848,10 +623,15 @@ local function buildButtons()
 		Padding = UDim.new(0, 12),
 	}, bar)
 	local defs = {
-		{ "Criaturas", "🐟\nCriaturas", Color3.fromRGB(40, 140, 220) },
-		{ "Nido", "🥚\nNido", Color3.fromRGB(230, 150, 40) },
+		{ "Criaturas", "🐾\nCriaturas", Color3.fromRGB(40, 140, 220) },
 		{ "Ruleta", "🎡\nRuleta", Color3.fromRGB(220, 70, 170) },
+		{ "Tienda", "🛒\nTienda", Color3.fromRGB(240, 150, 30) },
 	}
+	-- Los botones aparecen tras la primera criatura: al principio solo hay que conjurar
+	RunService.Heartbeat:Connect(function()
+		local data = State.data
+		bar.Visible = data ~= nil and (data.totalCaught or 0) > 0 and not PortalController.isBusy()
+	end)
 	for _, d in defs do
 		local b = button(bar, d[2], UDim2.fromOffset(116, 100), UDim2.new(), d[3])
 		b.MouseButton1Click:Connect(function()
@@ -881,23 +661,6 @@ local function buildButtons()
 					badge.BackgroundColor3 = Color3.fromRGB(80, 80, 100)
 				end
 			end)
-		elseif d[1] == "Nido" then
-			local badge = new("TextLabel", {
-				Size = UDim2.fromOffset(30, 30),
-				Position = UDim2.new(1, -20, 0, -12),
-				BackgroundColor3 = Color3.fromRGB(80, 220, 80),
-				TextColor3 = Color3.new(1, 1, 1),
-				TextScaled = true,
-				Font = FONT,
-				Text = "!",
-				Visible = false,
-				ZIndex = 3,
-			}, b)
-			corner(badge, 15)
-			RunService.Heartbeat:Connect(function()
-				local data = State.data
-				badge.Visible = data ~= nil and data.nest.readyAt ~= nil and State.serverNow() >= data.nest.readyAt
-			end)
 		end
 	end
 end
@@ -914,7 +677,6 @@ function UI.init()
 	buildHud()
 	buildButtons()
 	buildCreaturesPanel()
-	buildNestPanel()
 	buildRoulettePanel()
 	buildShopPanel()
 
@@ -924,22 +686,7 @@ function UI.init()
 		end
 	end)
 
-	Remotes.event("OpenShop").OnClientEvent:Connect(function()
-		if openPanel ~= "Tienda" then
-			togglePanel("Tienda")
-		end
-	end)
-
-	Remotes.event("FlightEnded").OnClientEvent:Connect(function(info)
-		local text = string.format("%s%d m · %d capturas", if info.record then "🏁 ¡RÉCORD! " else "", info.height, info.catches)
-		if info.ringCoins > 0 then
-			text ..= string.format(" · +%s 💰", Config.formatNumber(info.ringCoins))
-		end
-		if info.counted then
-			text ..= string.format(" · 🔥 Racha ×%s", tostring(Config.streakMultiplier(info.streak)))
-		end
-		toast(text, Color3.fromRGB(150, 230, 255))
-	end)
+	PortalController.setToast(toast)
 end
 
 return UI

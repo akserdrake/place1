@@ -1,6 +1,6 @@
 --!strict
--- Santuario: asigna parcelas, genera dinero pasivo, muestra las mejores criaturas,
--- y gestiona la tienda de mejoras y la venta.
+-- Torre: asigna una a cada jugador, genera dinero pasivo con las mejores criaturas
+-- (en pedestales), carga el maná y gestiona la tienda de mejoras y la venta.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -32,8 +32,23 @@ local function assignPlot(player: Player)
 		if not owners[plot] then
 			owners[plot] = player
 			playerPlot[player] = plot
-			setOwnerLabel(plot, "Santuario de " .. player.DisplayName)
+			setOwnerLabel(plot, "Torre de " .. player.DisplayName)
 			player:SetAttribute("PlotIndex", tonumber((plot.Name:gsub("Plot", ""))))
+			-- Cada vez que aparece, el jugador va a la entrada de su torre
+			local function toPlot(character: Model)
+				local spawnPoint = plot:FindFirstChild("SpawnPoint") :: BasePart?
+				if spawnPoint then
+					task.spawn(function()
+						character:WaitForChild("HumanoidRootPart", 5)
+						task.wait(0.15) -- después de que Roblox lo coloque en el spawn
+						character:PivotTo(spawnPoint.CFrame)
+					end)
+				end
+			end
+			player.CharacterAdded:Connect(toPlot)
+			if player.Character then
+				toPlot(player.Character)
+			end
 			return
 		end
 	end
@@ -44,7 +59,7 @@ local function releasePlot(player: Player)
 	if plot then
 		owners[plot] = nil
 		playerPlot[player] = nil
-		setOwnerLabel(plot, "Santuario libre")
+		setOwnerLabel(plot, "Torre libre")
 		local display = plot:FindFirstChild("Display")
 		if display then
 			display:ClearAllChildren()
@@ -84,11 +99,12 @@ function SanctuaryService.refreshDisplay(player: Player)
 		local c = sorted[i]
 		local col = (i - 1) % 4
 		local row = math.floor((i - 1) / 4)
-		local cf = floor.CFrame * CFrame.new(-21 + col * 14, 6, -16 + row * 14)
+		local px, pz = -21 + col * 14, -16 + row * 13
+		local cf = floor.CFrame * CFrame.new(px, 6, pz)
 		local pedestal = Instance.new("Part")
 		pedestal.Anchored = true
 		pedestal.Size = Vector3.new(6, 2, 6)
-		pedestal.CFrame = floor.CFrame * CFrame.new(-21 + col * 14, 1.5, -16 + row * 14)
+		pedestal.CFrame = floor.CFrame * CFrame.new(px, 1.5, pz)
 		pedestal.Color = Config.Rarities[Config.Creatures[c.id].rarity].color
 		pedestal.Material = Enum.Material.Neon
 		pedestal.Parent = display
@@ -99,24 +115,23 @@ function SanctuaryService.refreshDisplay(player: Player)
 	end
 end
 
--- Generador: carga energía siempre que estés en el servidor (también AFK)
-function SanctuaryService.chargeEnergy(player: Player, data: DataService.Data, dt: number)
-	local level = data.upgrades.generator
-	local max = Config.energyMax(level)
-	local chargeTime = Config.energyChargeTime(level)
-	if data.energy >= max then
-		data.energyCharge = 0
+-- Pozo de maná: se carga siempre que estés en el servidor (también AFK)
+function SanctuaryService.chargeMana(player: Player, data: DataService.Data, dt: number)
+	local level = data.upgrades.mana
+	local max = Config.manaMax(level)
+	local chargeTime = Config.manaChargeTime(level)
+	if data.mana >= max then
+		data.manaCharge = 0
 	else
-		data.energyCharge += dt
-		if data.energyCharge >= chargeTime then
-			data.energyCharge -= chargeTime
-			data.energy += 1
-			DataService.push(player)
+		data.manaCharge += dt
+		while data.manaCharge >= chargeTime and data.mana < max do
+			data.manaCharge -= chargeTime
+			data.mana += 1
 		end
 	end
-	player:SetAttribute("Energy", data.energy)
-	player:SetAttribute("EnergyMax", max)
-	player:SetAttribute("EnergyProgress", if data.energy >= max then 1 else data.energyCharge / chargeTime)
+	player:SetAttribute("Mana", data.mana)
+	player:SetAttribute("ManaMax", max)
+	player:SetAttribute("ManaProgress", if data.mana >= max then 1 else data.manaCharge / chargeTime)
 end
 
 local function onBuy(player: Player, key: any)
@@ -144,9 +159,6 @@ local function onSell(player: Player, uid: any)
 	if not data or typeof(uid) ~= "number" then
 		return { ok = false }
 	end
-	if data.nest.a == uid or data.nest.b == uid then
-		return { ok = false, msg = "Está en el nido" }
-	end
 	local c, i = DataService.findCreature(data, uid)
 	if not c or not i then
 		return { ok = false }
@@ -159,7 +171,7 @@ local function onSell(player: Player, uid: any)
 	return { ok = true, value = value }
 end
 
-function SanctuaryService.init(builtPlots: { Model }, shop: BasePart)
+function SanctuaryService.init(builtPlots: { Model })
 	plots = builtPlots
 
 	Players.PlayerAdded:Connect(assignPlot)
@@ -171,10 +183,6 @@ function SanctuaryService.init(builtPlots: { Model }, shop: BasePart)
 	Remotes.func("Buy").OnServerInvoke = onBuy
 	Remotes.func("Sell").OnServerInvoke = onSell
 
-	local prompt = shop:FindFirstChildOfClass("ProximityPrompt") :: ProximityPrompt
-	prompt.Triggered:Connect(function(player)
-		Remotes.event("OpenShop"):FireClient(player)
-	end)
 
 	-- Bucle de economía (1 s)
 	task.spawn(function()
@@ -188,7 +196,7 @@ function SanctuaryService.init(builtPlots: { Model }, shop: BasePart)
 					player:SetAttribute("Coins", data.coins)
 					player:SetAttribute("Income", income)
 					RouletteService.charge(player, 1)
-					SanctuaryService.chargeEnergy(player, data, 1)
+					SanctuaryService.chargeMana(player, data, 1)
 					SanctuaryService.refreshDisplay(player)
 				end
 			end

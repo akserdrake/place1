@@ -7,21 +7,14 @@ local RunService = game:GetService("RunService")
 local Remotes = {}
 
 local EVENTS = {
-	"Capture", -- C->S: id de criatura del abismo
 	"State", -- S->C: datos del jugador (snapshot)
 	"Reveal", -- S->C: revelar una criatura conseguida
 	"Announce", -- S->Todos: anuncio de mítica/secreta
-	"FlightEnded", -- S->C: fin del vuelo (resumen)
-	"Ring", -- C->S: atravesó un anillo
-	"EndFlight", -- C->S: el cliente terminó el vuelo (cayendo sin rebotes)
-	"OpenShop", -- S->C: abrir la tienda (ProximityPrompt)
 }
 
 local FUNCTIONS = {
-	"Launch", -- lanzarse desde el cañón
+	"Conjure", -- tirada: viaje por los portales
 	"Spin", -- tirar la ruleta
-	"NestStart", -- poner dos criaturas a criar
-	"NestHatch", -- abrir el huevo
 	"Sell", -- vender una criatura
 	"Buy", -- comprar mejora
 }

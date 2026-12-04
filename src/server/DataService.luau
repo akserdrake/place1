@@ -16,25 +16,24 @@ export type Data = {
 	creatures: { OwnedCreature },
 	nextUid: number,
 	upgrades: { [string]: number },
-	nest: { a: number?, b: number?, readyAt: number? },
 	rouletteCharge: number,
 	spins: number,
 	discovered: { [string]: boolean },
 	totalCaught: number,
-	energy: number,
-	energyCharge: number,
-	bestHeight: number,
+	mana: number,
+	manaCharge: number,
+	bestWorld: number,
 }
 
 local DataService = {}
 
-local STORE_NAME = "CieloData_v1"
+local STORE_NAME = "PortalesData_v1"
 local AUTOSAVE = 120
 
 local store: DataStore? = nil
 local storeOk = false
 local profiles: { [Player]: Data } = {}
--- Estado de sesión que no se guarda (racha, inmersión, etc.)
+-- Estado de sesión que no se guarda (racha, cooldown de tirada, etc.)
 local session: { [Player]: { [string]: any } } = {}
 
 local function defaultData(): Data
@@ -42,15 +41,14 @@ local function defaultData(): Data
 		coins = 0,
 		creatures = {},
 		nextUid = 1,
-		upgrades = { cannon = 0, generator = 0, sanctuary = 0, nest = 0 },
-		nest = {},
+		upgrades = { wand = 0, mana = 0, sanctuary = 0 },
 		rouletteCharge = 0,
-		spins = 1, -- primera tirada gratis
+		spins = 1, -- primera tirada de ruleta gratis
 		discovered = {},
 		totalCaught = 0,
-		energy = 1, -- un lanzamiento potenciado de regalo
-		energyCharge = 0,
-		bestHeight = 0,
+		mana = Config.Mana.start,
+		manaCharge = 0,
+		bestWorld = 0,
 	}
 end
 
@@ -146,7 +144,6 @@ function DataService.push(player: Player)
 		coins = data.coins,
 		creatures = data.creatures,
 		upgrades = data.upgrades,
-		nest = data.nest,
 		rouletteCharge = data.rouletteCharge,
 		spins = data.spins,
 		discovered = data.discovered,
@@ -154,9 +151,11 @@ function DataService.push(player: Player)
 		slots = Config.Sanctuary.baseSlots + data.upgrades.sanctuary * Config.Sanctuary.perLevel,
 		streak = s.streak or 0,
 		streakExpires = s.streakExpires,
-		energy = data.energy,
-		energyMax = Config.energyMax(data.upgrades.generator),
-		bestHeight = data.bestHeight,
+		mana = data.mana,
+		manaMax = Config.manaMax(data.upgrades.mana),
+		bestWorld = data.bestWorld,
+		totalCaught = data.totalCaught,
+		luck = Config.wandLuck(data.upgrades.wand),
 		serverTime = workspace:GetServerTimeNow(),
 	})
 end

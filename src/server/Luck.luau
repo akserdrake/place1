@@ -46,10 +46,10 @@ function Luck.boostCreatureWeights(spawns: { [string]: number }, luck: number): 
 	return out
 end
 
--- Criatura de una capa del cielo (con suerte opcional)
-function Luck.creatureFromLayer(layerIndex: number, luck: number?): string
-	local layer = Config.Layers[layerIndex]
-	local weights = if luck and luck > 1 then Luck.boostCreatureWeights(layer.spawns, luck) else layer.spawns
+-- Criatura de un mundo de los portales (con suerte opcional)
+function Luck.creatureFromWorld(worldIndex: number, luck: number?): string
+	local world = Config.Worlds[worldIndex]
+	local weights = if luck and luck > 1 then Luck.boostCreatureWeights(world.spawns, luck) else world.spawns
 	return Luck.weighted(weights)
 end
 
@@ -57,7 +57,7 @@ end
 function Luck.creatureOfRarity(rarity: string): string
 	local options = {}
 	for id, c in Config.Creatures do
-		if c.rarity == rarity and not c.secret then
+		if c.rarity == rarity and c.rarity ~= "Secreta" then
 			table.insert(options, id)
 		end
 	end

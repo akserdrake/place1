@@ -1,5 +1,5 @@
 --!strict
--- Configuración central del juego: rarezas, criaturas, capas del cielo, recetas y mejoras.
+-- Configuración central del juego: rarezas, criaturas, mundos de los portales, maná y mejoras.
 -- Todo el balance se ajusta aquí.
 
 local Config = {}
@@ -39,144 +39,92 @@ export type Creature = {
 	color: Color3,
 	accent: Color3,
 	size: number,
-	secret: boolean?,
 }
 
+local function c(name, rarity, shape, color, accent, size): Creature
+	return { name = name, rarity = rarity, shape = shape, color = color, accent = accent, size = size }
+end
+local rgb = Color3.fromRGB
+
 Config.Creatures = {
-	GorrionChispa = { name = "Gorrión Chispa", rarity = "Comun", shape = "pez", color = Color3.fromRGB(240, 170, 90), accent = Color3.fromRGB(255, 240, 200), size = 2 },
-	AbejorroPelusa = { name = "Abejorro Pelusa", rarity = "Comun", shape = "medusa", color = Color3.fromRGB(255, 210, 60), accent = Color3.fromRGB(60, 40, 20), size = 2 },
-	ColibriZafiro = { name = "Colibrí Zafiro", rarity = "Rara", shape = "pez", color = Color3.fromRGB(40, 90, 255), accent = Color3.fromRGB(120, 255, 200), size = 2.2 },
-	OvejaNube = { name = "Oveja Nube", rarity = "Rara", shape = "medusa", color = Color3.fromRGB(245, 245, 255), accent = Color3.fromRGB(180, 200, 255), size = 2.6 },
-	MantaCeleste = { name = "Manta Celeste", rarity = "Epica", shape = "plana", color = Color3.fromRGB(120, 200, 255), accent = Color3.fromRGB(255, 255, 255), size = 3.2 },
-	SerpienteRayo = { name = "Serpiente Rayo", rarity = "Epica", shape = "anguila", color = Color3.fromRGB(255, 240, 60), accent = Color3.fromRGB(120, 220, 255), size = 3 },
-	HalconTormenta = { name = "Halcón Tormenta", rarity = "Legendaria", shape = "pez", color = Color3.fromRGB(60, 60, 90), accent = Color3.fromRGB(150, 220, 255), size = 3.6 },
-	BallenaAurora = { name = "Ballena Aurora", rarity = "Legendaria", shape = "plana", color = Color3.fromRGB(80, 255, 170), accent = Color3.fromRGB(200, 120, 255), size = 4.5 },
-	DragonBoreal = { name = "Dragón Boreal", rarity = "Mitica", shape = "anguila", color = Color3.fromRGB(150, 255, 230), accent = Color3.fromRGB(255, 120, 220), size = 5 },
-	MedusaEstelar = { name = "Medusa Estelar", rarity = "Mitica", shape = "medusa", color = Color3.fromRGB(40, 20, 90), accent = Color3.fromRGB(255, 230, 120), size = 4.5 },
-	-- Secretas (solo por cría)
-	FenixSolar = { name = "Fénix Solar", rarity = "Secreta", shape = "pez", color = Color3.fromRGB(255, 90, 20), accent = Color3.fromRGB(255, 240, 120), size = 4.5, secret = true },
-	QuimeraNebulosa = { name = "Quimera Nebulosa", rarity = "Secreta", shape = "plana", color = Color3.fromRGB(180, 60, 255), accent = Color3.fromRGB(255, 150, 220), size = 4.5, secret = true },
-	TitanEstelar = { name = "Titán Estelar", rarity = "Secreta", shape = "anguila", color = Color3.fromRGB(20, 20, 40), accent = Color3.fromRGB(120, 200, 255), size = 5.5, secret = true },
+	-- Mundo 1: Bosque Encantado
+	ZorroArcano = c("Zorro Arcano", "Comun", "pez", rgb(150, 110, 255), rgb(95, 243, 255), 2),
+	SetaSaltarina = c("Seta Saltarina", "Comun", "medusa", rgb(255, 80, 80), rgb(255, 255, 255), 2),
+	BuhoLunar = c("Búho Lunar", "Rara", "medusa", rgb(47, 79, 184), rgb(95, 243, 255), 2.4),
+	-- Mundo 2: Cueva de Cristal
+	GolemCuarzo = c("Gólem de Cuarzo", "Rara", "medusa", rgb(220, 180, 255), rgb(255, 255, 255), 2.8),
+	MurcielagoGema = c("Murciélago Gema", "Rara", "plana", rgb(90, 40, 140), rgb(80, 255, 200), 2.4),
+	SerpienteCristal = c("Serpiente de Cristal", "Epica", "anguila", rgb(150, 240, 255), rgb(255, 255, 255), 3),
+	-- Mundo 3: Volcán
+	SalamandraIgnea = c("Salamandra Ígnea", "Epica", "anguila", rgb(255, 110, 30), rgb(255, 230, 80), 3),
+	ToroMagma = c("Toro de Magma", "Epica", "pez", rgb(90, 30, 20), rgb(255, 120, 20), 3.4),
+	FenixBrasa = c("Fénix de Brasa", "Legendaria", "pez", rgb(255, 90, 20), rgb(255, 240, 120), 3.6),
+	-- Mundo 4: Abismo
+	MantaAbisal = c("Manta Abisal", "Legendaria", "plana", rgb(20, 30, 80), rgb(80, 200, 255), 4),
+	KrakenSombrio = c("Kraken Sombrío", "Legendaria", "medusa", rgb(60, 20, 90), rgb(200, 80, 255), 4),
+	LeviatanNegro = c("Leviatán Negro", "Mitica", "anguila", rgb(15, 15, 30), rgb(255, 60, 110), 5),
+	-- Mundo 5: Reino Celestial
+	GrifoAstral = c("Grifo Astral", "Legendaria", "pez", rgb(255, 230, 150), rgb(120, 200, 255), 4),
+	UnicornioAurora = c("Unicornio Aurora", "Mitica", "pez", rgb(255, 255, 255), rgb(255, 130, 230), 4.4),
+	DragonCeleste = c("Dragón Celeste", "Mitica", "anguila", rgb(150, 255, 230), rgb(255, 120, 220), 5),
+	-- Mundo 6: Vacío
+	QuimeraVacio = c("Quimera del Vacío", "Mitica", "plana", rgb(40, 0, 60), rgb(180, 60, 255), 4.5),
+	OjoEterno = c("Ojo Eterno", "Secreta", "medusa", rgb(10, 10, 20), rgb(20, 255, 200), 4.5),
+	-- Mundo 7: Origen
+	TitanEstelar = c("Titán Estelar", "Secreta", "anguila", rgb(20, 20, 40), rgb(120, 200, 255), 5.5),
+	FenixPrimordial = c("Fénix Primordial", "Secreta", "pez", rgb(255, 250, 220), rgb(255, 200, 60), 5),
 } :: { [string]: Creature }
 
 ----------------------------------------------------------------------
--- Capas del cielo (alturas en studs sobre el suelo)
+-- Mundos de los portales. Cada tirada empieza en el mundo 1; en cada portal
+-- la suerte decide si pasas al siguiente (pass = probabilidad base).
 ----------------------------------------------------------------------
-export type Layer = {
+export type World = {
 	name: string,
-	bottom: number,
-	top: number,
 	color: Color3,
-	spawns: { [string]: number }, -- id de criatura -> peso
-	creatures: number,
-	rings: number,
-	clouds: number,
-	hazards: number,
+	sky: Color3,
+	pass: number,
+	spawns: { [string]: number },
 }
 
-Config.Layers = {
-	{
-		name = "Prado",
-		bottom = 25,
-		top = 250,
-		color = Color3.fromRGB(120, 220, 120),
-		spawns = { GorrionChispa = 55, AbejorroPelusa = 35, ColibriZafiro = 10 },
-		creatures = 40, rings = 8, clouds = 4, hazards = 0,
-	},
-	{
-		name = "Nubes",
-		bottom = 250,
-		top = 650,
-		color = Color3.fromRGB(200, 230, 255),
-		spawns = { AbejorroPelusa = 15, ColibriZafiro = 30, OvejaNube = 35, MantaCeleste = 15, SerpienteRayo = 5 },
-		creatures = 45, rings = 10, clouds = 8, hazards = 0,
-	},
-	{
-		name = "Tormenta",
-		bottom = 650,
-		top = 1150,
-		color = Color3.fromRGB(120, 100, 200),
-		spawns = { OvejaNube = 20, MantaCeleste = 30, SerpienteRayo = 35, HalconTormenta = 15 },
-		creatures = 45, rings = 10, clouds = 5, hazards = 8,
-	},
-	{
-		name = "Aurora",
-		bottom = 1150,
-		top = 1750,
-		color = Color3.fromRGB(80, 255, 170),
-		spawns = { SerpienteRayo = 25, HalconTormenta = 35, BallenaAurora = 30, DragonBoreal = 10 },
-		creatures = 40, rings = 10, clouds = 4, hazards = 6,
-	},
-	{
-		name = "Espacio",
-		bottom = 1750,
-		top = 2600,
-		color = Color3.fromRGB(150, 100, 255),
-		spawns = { HalconTormenta = 25, BallenaAurora = 35, DragonBoreal = 25, MedusaEstelar = 15 },
-		creatures = 40, rings = 10, clouds = 0, hazards = 10,
-	},
-} :: { Layer }
+Config.Worlds = {
+	{ name = "Bosque Encantado", color = rgb(90, 200, 110), sky = rgb(30, 70, 45), pass = 1,
+		spawns = { ZorroArcano = 60, SetaSaltarina = 35, BuhoLunar = 5 } },
+	{ name = "Cueva de Cristal", color = rgb(170, 140, 255), sky = rgb(40, 30, 80), pass = 0.45,
+		spawns = { GolemCuarzo = 55, MurcielagoGema = 35, SerpienteCristal = 10 } },
+	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.35,
+		spawns = { SalamandraIgnea = 55, ToroMagma = 35, FenixBrasa = 10 } },
+	{ name = "Abismo", color = rgb(40, 90, 200), sky = rgb(5, 10, 30), pass = 0.3,
+		spawns = { MantaAbisal = 55, KrakenSombrio = 40, LeviatanNegro = 5 } },
+	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.22,
+		spawns = { GrifoAstral = 55, UnicornioAurora = 37, DragonCeleste = 8 } },
+	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.15,
+		spawns = { QuimeraVacio = 80, OjoEterno = 20 } },
+	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.08,
+		spawns = { TitanEstelar = 55, FenixPrimordial = 45 } },
+} :: { World }
+
+Config.MaxPass = 0.9 -- ningún portal se pasa seguro
 
 ----------------------------------------------------------------------
--- Lanzamiento y vuelo
+-- Maná: cada tirada cuesta 1. Se carga solo (también AFK).
 ----------------------------------------------------------------------
-Config.Launch = {
-	padPosition = Vector3.new(0, 0, 0),
-	padRadius = 12,
-	columnRadius = 60, -- radio de la zona de vuelo sobre el cañón
-	gravity = 55, -- gravedad durante el vuelo (más suave que la normal)
-	baseSpeed = 115, -- velocidad vertical inicial
-	speedPerLevel = 14, -- por nivel de cañón
-	perfectBonus = 1.15, -- soltar con la barra casi llena
-	steerSpeed = 45, -- velocidad lateral
-	ringBoost = 85, -- impulso de un anillo
-	comboBoost = 8, -- impulso extra por cada anillo seguido
-	cloudBounce = 95, -- rebote de nube
-	hazardSlow = -25, -- velocidad vertical tras chocar con un obstáculo
-	fallGrace = 2.5, -- segundos cayendo sin rebotar antes de volver al suelo
-	captureRadius = 12,
-	serverCaptureRadius = 24,
-	goldenChance = 0.35, -- probabilidad de que una capa tenga anillo dorado activo
-	goldenRespawn = 60,
+Config.Mana = {
+	start = 10,
+	chargeTime = 8, -- segundos por punto
+	timePerLevel = 0.6,
+	minChargeTime = 2.5,
+	baseMax = 20,
+	maxPerLevel = 10,
 }
 
 ----------------------------------------------------------------------
--- Energía (se carga estando AFK; potencia los lanzamientos)
-----------------------------------------------------------------------
-Config.Energy = {
-	chargeTime = 120, -- segundos por unidad
-	timePerLevel = 10, -- el generador carga más rápido
-	minChargeTime = 45,
-	baseMax = 3,
-	maxPerLevel = 1,
-	launchMultiplier = 1.5, -- un lanzamiento potenciado sale un 50 % más rápido
-}
-
-----------------------------------------------------------------------
--- Racha (premia jugar activo)
+-- Racha: tirar seguido sube la suerte (premia jugar activo)
 ----------------------------------------------------------------------
 Config.Streak = {
-	multipliers = { 1, 1.25, 1.5, 2, 3 }, -- índice = nivel de racha + 1
-	minHeight = 150, -- hay que subir al menos esto para que cuente
-	timeout = 180, -- segundos sin lanzarse antes de perder la racha
-}
-
-----------------------------------------------------------------------
--- Nido (cría)
-----------------------------------------------------------------------
-Config.Nest = {
-	baseTime = 60,
-	perLevel = 8,
-	minTime = 15,
-	mutateUpChance = 0.22,
-	mutateUp2Chance = 0.04,
-	recipeChance = 0.30,
-}
-
-Config.Recipes = {
-	{ a = "HalconTormenta", b = "SerpienteRayo", result = "FenixSolar" },
-	{ a = "OvejaNube", b = "MantaCeleste", result = "QuimeraNebulosa" },
-	{ a = "DragonBoreal", b = "BallenaAurora", result = "TitanEstelar" },
+	multipliers = { 1, 1.25, 1.5, 2, 3 }, -- índice = nivel + 1
+	rollsPerLevel = 5, -- tiradas seguidas para subir un nivel
+	timeout = 20, -- segundos sin tirar antes de perderla
 }
 
 ----------------------------------------------------------------------
@@ -210,13 +158,12 @@ export type Upgrade = {
 }
 
 Config.Upgrades = {
-	cannon = { name = "Cañón", description = "Lanzamientos más potentes", maxLevel = 15, baseCost = 150, growth = 1.7 },
-	generator = { name = "Generador", description = "Más energía y carga más rápida", maxLevel = 8, baseCost = 400, growth = 2.0 },
-	sanctuary = { name = "Santuario", description = "+2 huecos que generan dinero", maxLevel = 10, baseCost = 300, growth = 2.0 },
-	nest = { name = "Nido", description = "Crías 8 s más rápidas", maxLevel = 6, baseCost = 500, growth = 2.2 },
+	wand = { name = "Varita", description = "+20 % de suerte en los portales", maxLevel = 20, baseCost = 100, growth = 1.75 },
+	mana = { name = "Pozo de maná", description = "Más maná y se carga más rápido", maxLevel = 10, baseCost = 250, growth = 2.0 },
+	sanctuary = { name = "Torre", description = "+2 pedestales que generan dinero", maxLevel = 10, baseCost = 300, growth = 2.0 },
 } :: { [string]: Upgrade }
 
-Config.UpgradeOrder = { "cannon", "generator", "sanctuary", "nest" }
+Config.UpgradeOrder = { "wand", "mana", "sanctuary" }
 
 Config.Sanctuary = {
 	baseSlots = 3,
@@ -245,33 +192,30 @@ function Config.streakMultiplier(level: number): number
 	return m[math.clamp(level + 1, 1, #m)]
 end
 
-function Config.layerForHeight(h: number): number?
-	for i, l in Config.Layers do
-		if h >= l.bottom and h < l.top then
+function Config.wandLuck(level: number): number
+	return 1 + level * 0.2
+end
+
+function Config.manaMax(level: number): number
+	return Config.Mana.baseMax + level * Config.Mana.maxPerLevel
+end
+
+function Config.manaChargeTime(level: number): number
+	return math.max(Config.Mana.minChargeTime, Config.Mana.chargeTime - level * Config.Mana.timePerLevel)
+end
+
+-- Probabilidad de pasar el portal hacia el mundo i con una suerte dada
+function Config.passChance(i: number, luck: number): number
+	return math.min(Config.MaxPass, Config.Worlds[i].pass * luck)
+end
+
+function Config.worldOf(id: string): number
+	for i, w in Config.Worlds do
+		if w.spawns[id] then
 			return i
 		end
 	end
-	return nil
-end
-
-function Config.energyMax(level: number): number
-	return Config.Energy.baseMax + level * Config.Energy.maxPerLevel
-end
-
-function Config.energyChargeTime(level: number): number
-	return math.max(Config.Energy.minChargeTime, Config.Energy.chargeTime - level * Config.Energy.timePerLevel)
-end
-
-function Config.launchSpeed(cannonLevel: number, power: number, boosted: boolean): number
-	local L = Config.Launch
-	local v = (L.baseSpeed + cannonLevel * L.speedPerLevel) * power
-	if power >= 0.95 then
-		v *= L.perfectBonus
-	end
-	if boosted then
-		v *= Config.Energy.launchMultiplier
-	end
-	return v
+	return 1
 end
 
 function Config.formatNumber(n: number): string
