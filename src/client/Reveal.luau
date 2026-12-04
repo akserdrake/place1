@@ -1,0 +1,572 @@
+--!strict
+-- Animaciones de revelación por rareza. Pensadas para verse bien en vídeo vertical:
+-- todo lo importante ocurre en el centro de la pantalla.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
+
+local Reveal = {}
+
+local player = Players.LocalPlayer
+local gui: ScreenGui
+local queue: { () -> () } = {}
+local running = false
+local currentPopup: Frame? = nil
+
+local FONT = Enum.Font.FredokaOne
+
+----------------------------------------------------------------------
+-- Utilidades
+----------------------------------------------------------------------
+local function tween(obj: Instance, time: number, props: { [string]: any }, style: Enum.EasingStyle?, dir: Enum.EasingDirection?): Tween
+	local t = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
+	t:Play()
+	return t
+end
+
+local function new(class: string, props: { [string]: any }, parent: Instance?): any
+	local o = Instance.new(class)
+	for k, v in props do
+		(o :: any)[k] = v
+	end
+	if parent then
+		o.Parent = parent
+	end
+	return o
+end
+
+local function corner(parent: Instance, radius: number?)
+	new("UICorner", { CornerRadius = if radius then UDim.new(0, radius) else UDim.new(1, 0) }, parent)
+end
+
+local function sound(pitch: number, volume: number?)
+	local s = new("Sound", {
+		SoundId = "rbxasset://sounds/electronicpingshort.wav",
+		PlaybackSpeed = pitch,
+		Volume = volume or 0.6,
+	}, SoundService)
+	s:Play()
+	s.Ended:Once(function()
+		s:Destroy()
+	end)
+	task.delay(4, function()
+		if s.Parent then
+			s:Destroy()
+		end
+	end)
+end
+
+local function rarityOf(id: string)
+	return Config.Rarities[Config.Creatures[id].rarity]
+end
+
+-- Visor 3D que gira con la criatura
+local function viewport(id: string, shiny: boolean, parent: Instance, size: UDim2, pos: UDim2): (ViewportFrame, () -> ())
+	local vf = new("ViewportFrame", {
+		Size = size,
+		Position = pos,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Ambient = Color3.fromRGB(200, 200, 210),
+		LightColor = Color3.new(1, 1, 1),
+		LightDirection = Vector3.new(-1, -1, -1),
+	}, parent)
+	local model = CreatureModel.build(id, shiny, 1)
+	model.Parent = vf
+	local cam = new("Camera", { FieldOfView = 40 }, vf)
+	vf.CurrentCamera = cam
+	local _, ext = model:GetBoundingBox()
+	local dist = ext.Magnitude * 1.5 + 2
+	local conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock()
+		model:PivotTo(CFrame.Angles(0, t * 1.4, 0) * CFrame.new(0, math.sin(t * 2) * 0.15, 0))
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, ext.Y * 0.25, -dist), Vector3.zero)
+	end)
+	return vf, function()
+		conn:Disconnect()
+	end
+end
+
+-- Temblor de cámara
+local function shake(intensity: number, duration: number)
+	local start = os.clock()
+	local name = "RevealShake" .. tostring(start)
+	RunService:BindToRenderStep(name, Enum.RenderPriority.Camera.Value + 1, function()
+		local cam = workspace.CurrentCamera
+		local k = 1 - (os.clock() - start) / duration
+		if k <= 0 then
+			RunService:UnbindFromRenderStep(name)
+			return
+		end
+		local i = intensity * k
+		cam.CFrame = cam.CFrame * CFrame.new((math.random() - 0.5) * i, (math.random() - 0.5) * i, 0) * CFrame.Angles(0, 0, (math.random() - 0.5) * i * 0.02)
+	end)
+end
+
+local function fovPunch(to: number, duration: number)
+	local cam = workspace.CurrentCamera
+	local base = 70
+	tween(cam, duration * 0.3, { FieldOfView = to }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	task.delay(duration, function()
+		tween(cam, 0.6, { FieldOfView = base })
+	end)
+end
+
+-- Rayos giratorios detrás de la criatura
+local function rays(parent: Instance, color: Color3, count: number): Frame
+	local holder = new("Frame", {
+		Size = UDim2.fromOffset(900, 900),
+		Position = UDim2.fromScale(0.5, 0.45),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+	}, parent)
+	for i = 1, count do
+		local ray = new("Frame", {
+			Size = UDim2.new(0, 46, 0.5, 0),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 1),
+			BackgroundColor3 = color,
+			BackgroundTransparency = 0.55,
+			BorderSizePixel = 0,
+			Rotation = (i / count) * 360,
+		}, holder)
+		new("UIGradient", {
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0.2) }),
+			Rotation = 90,
+		}, ray)
+		-- Rotar respecto al centro del contenedor
+		ray.Position = UDim2.fromScale(0.5, 0.5)
+	end
+	-- Los rayos giran alrededor de su base: usamos un truco con un pivot por rayo
+	for _, ray in holder:GetChildren() do
+		if ray:IsA("Frame") then
+			local r = ray.Rotation
+			local rad = math.rad(r)
+			ray.AnchorPoint = Vector2.new(0.5, 0.5)
+			ray.Position = UDim2.new(0.5, math.sin(rad) * 225, 0.5, -math.cos(rad) * 225)
+		end
+	end
+	return holder
+end
+
+local function ring(parent: Instance, color: Color3, delay: number)
+	task.delay(delay, function()
+		local r = new("Frame", {
+			Size = UDim2.fromOffset(60, 60),
+			Position = UDim2.fromScale(0.5, 0.45),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundTransparency = 1,
+		}, parent)
+		corner(r)
+		local stroke = new("UIStroke", { Color = color, Thickness = 10, Transparency = 0 }, r)
+		tween(r, 0.9, { Size = UDim2.fromOffset(700, 700) }, Enum.EasingStyle.Quart)
+		tween(stroke, 0.9, { Transparency = 1, Thickness = 2 })
+		task.delay(1, function()
+			r:Destroy()
+		end)
+	end)
+end
+
+local function confetti(parent: Instance, colors: { Color3 }, count: number)
+	for _ = 1, count do
+		local c = new("Frame", {
+			Size = UDim2.fromOffset(math.random(8, 16), math.random(14, 24)),
+			Position = UDim2.new(math.random(), 0, -0.05, 0),
+			BackgroundColor3 = colors[math.random(1, #colors)],
+			BorderSizePixel = 0,
+			Rotation = math.random(0, 360),
+		}, parent)
+		local fall = 1.6 + math.random() * 1.4
+		tween(c, fall, {
+			Position = UDim2.new(c.Position.X.Scale + (math.random() - 0.5) * 0.3, 0, 1.1, 0),
+			Rotation = c.Rotation + math.random(-540, 540),
+		}, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+		task.delay(fall, function()
+			c:Destroy()
+		end)
+	end
+end
+
+local function bounceText(label: TextLabel)
+	local scale = new("UIScale", { Scale = 0 }, label)
+	tween(scale, 0.45, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	return scale
+end
+
+----------------------------------------------------------------------
+-- Popup pequeño (Común y Rara): no bloquea
+----------------------------------------------------------------------
+local function popup(id: string, shiny: boolean, source: string?)
+	local rarity = rarityOf(id)
+	local data = Config.Creatures[id]
+	if currentPopup then
+		currentPopup:Destroy()
+	end
+	local frame = new("Frame", {
+		Size = UDim2.fromOffset(260, 92),
+		Position = UDim2.fromScale(0.5, 0.2),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundColor3 = Color3.fromRGB(15, 20, 35),
+		BackgroundTransparency = 0.15,
+	}, gui)
+	currentPopup = frame
+	corner(frame, 18)
+	new("UIStroke", { Color = rarity.color, Thickness = 3 }, frame)
+	local _, stop = viewport(id, shiny, frame, UDim2.fromOffset(84, 84), UDim2.fromOffset(46, 46))
+	new("TextLabel", {
+		Size = UDim2.new(1, -100, 0, 34),
+		Position = UDim2.fromOffset(92, 12),
+		BackgroundTransparency = 1,
+		Text = (if shiny then "✨ " else "") .. data.name,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+	}, frame)
+	new("TextLabel", {
+		Size = UDim2.new(1, -100, 0, 26),
+		Position = UDim2.fromOffset(92, 50),
+		BackgroundTransparency = 1,
+		Text = rarity.name .. (if source == "bell" then "  🔔" else ""),
+		TextColor3 = rarity.color,
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Font = FONT,
+	}, frame)
+	local scale = new("UIScale", { Scale = 0.2 }, frame)
+	tween(scale, 0.25, { Scale = 1 }, Enum.EasingStyle.Back)
+	if rarity.order >= 2 then
+		ring(gui, rarity.color, 0)
+		sound(1.3, 0.5)
+	else
+		sound(1.6, 0.35)
+	end
+	task.delay(1.6, function()
+		if frame.Parent then
+			tween(scale, 0.2, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+			task.delay(0.22, function()
+				stop()
+				frame:Destroy()
+			end)
+		end
+	end)
+end
+
+----------------------------------------------------------------------
+-- Revelación grande (Épica en adelante): bloquea y va en cola
+----------------------------------------------------------------------
+local function big(id: string, shiny: boolean)
+	local rarity = rarityOf(id)
+	local data = Config.Creatures[id]
+	local order = rarity.order
+	local isSecret = order >= 6
+	local isMythic = order >= 5
+
+	local layer = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 10,
+	}, gui)
+	local dim = new("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, layer)
+
+	-- Fase previa: oscuridad total para míticas/secretas
+	if isMythic then
+		tween(dim, 0.4, { BackgroundTransparency = 0 })
+		sound(0.5, 0.9)
+		shake(0.6, 1.2)
+		task.wait(0.9)
+		local flash = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = rarity.color:Lerp(Color3.new(1, 1, 1), 0.6),
+			BorderSizePixel = 0,
+		}, layer)
+		tween(flash, 0.6, { BackgroundTransparency = 1 })
+		task.delay(0.7, function()
+			flash:Destroy()
+		end)
+		tween(dim, 0.5, { BackgroundTransparency = 0.15 })
+	else
+		tween(dim, 0.3, { BackgroundTransparency = if order >= 4 then 0.25 else 0.45 })
+	end
+
+	local rayHolder = rays(layer, rarity.color, if order >= 4 then 16 else 10)
+	local rayConn = RunService.RenderStepped:Connect(function(dt)
+		rayHolder.Rotation += dt * (if isMythic then 40 else 20)
+	end)
+
+	for i = 0, (if isMythic then 4 else 2) do
+		ring(layer, rarity.color, i * 0.25)
+	end
+
+	local vf, stop = viewport(id, shiny, layer, UDim2.fromOffset(300, 300), UDim2.fromScale(0.5, 0.45))
+	local vscale = new("UIScale", { Scale = 0 }, vf)
+	tween(vscale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+
+	local title = new("TextLabel", {
+		Size = UDim2.fromOffset(700, 80),
+		Position = UDim2.fromScale(0.5, 0.23),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Text = "¡" .. string.upper(rarity.name) .. "!",
+		TextColor3 = rarity.color,
+		TextScaled = true,
+		Font = FONT,
+	}, layer)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 4 }, title)
+	bounceText(title)
+
+	local nameLabel = new("TextLabel", {
+		Size = UDim2.fromOffset(700, 60),
+		Position = UDim2.fromScale(0.5, 0.7),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Text = data.name,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextScaled = true,
+		Font = FONT,
+	}, layer)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 3 }, nameLabel)
+
+	local incomeLabel = new("TextLabel", {
+		Size = UDim2.fromOffset(500, 34),
+		Position = UDim2.fromScale(0.5, 0.77),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Text = "+" .. Config.formatNumber(Config.creatureIncome(id, shiny)) .. " 💰/s" .. (if shiny then "   ✨ BRILLANTE ×" .. Config.ShinyMultiplier else ""),
+		TextColor3 = if shiny then Color3.fromRGB(255, 230, 100) else Color3.fromRGB(180, 255, 180),
+		TextScaled = true,
+		Font = FONT,
+	}, layer)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, incomeLabel)
+
+	sound(if isMythic then 0.8 else 1, 0.8)
+	fovPunch(if isMythic then 55 else 62, if isMythic then 3 else 1.6)
+	if order >= 4 then
+		shake(if isMythic then 1.4 else 0.8, 1)
+		confetti(layer, { rarity.color, Color3.new(1, 1, 1), Color3.fromRGB(255, 230, 100) }, if isMythic then 70 else 40)
+	end
+
+	-- Secreta: nombre "glitch" que se revela letra a letra
+	if isSecret then
+		local glyphs = "#@%&?!$*"
+		local t0 = os.clock()
+		while os.clock() - t0 < 1.3 do
+			local s = ""
+			for _ = 1, #data.name do
+				local k = math.random(1, #glyphs)
+				s ..= glyphs:sub(k, k)
+			end
+			nameLabel.Text = s
+			title.Text = if math.random() < 0.5 then "¿¿SECRETA??" else "¡¡?????!!"
+			title.TextColor3 = Color3.fromHSV(math.random(), 0.8, 1)
+			layer.Position = UDim2.fromOffset(math.random(-8, 8), math.random(-8, 8))
+			task.wait(0.05)
+		end
+		layer.Position = UDim2.fromOffset(0, 0)
+		title.Text = "¡SECRETA!"
+		for i = 1, #data.name do
+			nameLabel.Text = data.name:sub(1, i)
+			sound(1 + i * 0.05, 0.3)
+			task.wait(0.06)
+		end
+		local hueConn = RunService.RenderStepped:Connect(function()
+			title.TextColor3 = Color3.fromHSV((os.clock() * 0.5) % 1, 0.7, 1)
+		end)
+		task.delay(3, function()
+			hueConn:Disconnect()
+		end)
+	end
+
+	local hold = if isSecret then 2.8 elseif isMythic then 3 elseif order >= 4 then 2.6 else 1.9
+	task.wait(hold)
+
+	tween(vscale, 0.3, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	tween(dim, 0.4, { BackgroundTransparency = 1 })
+	for _, d in layer:GetDescendants() do
+		if d:IsA("TextLabel") then
+			tween(d, 0.3, { TextTransparency = 1 })
+		elseif d:IsA("UIStroke") then
+			tween(d, 0.3, { Transparency = 1 })
+		elseif d:IsA("Frame") and d ~= dim then
+			tween(d, 0.3, { BackgroundTransparency = 1 })
+		end
+	end
+	task.wait(0.45)
+	rayConn:Disconnect()
+	stop()
+	layer:Destroy()
+end
+
+local function pump()
+	if running then
+		return
+	end
+	running = true
+	task.spawn(function()
+		while #queue > 0 do
+			local job = table.remove(queue, 1) :: () -> ()
+			local ok, err = pcall(job)
+			if not ok then
+				warn("[Reveal]", err)
+			end
+		end
+		running = false
+	end)
+end
+
+----------------------------------------------------------------------
+-- API pública
+----------------------------------------------------------------------
+function Reveal.show(id: string, shiny: boolean, source: string?)
+	local order = rarityOf(id).order
+	if order <= 2 then
+		popup(id, shiny, source)
+	else
+		table.insert(queue, function()
+			big(id, shiny)
+		end)
+		pump()
+	end
+end
+
+-- Huevo que tiembla y se agrieta; el color de las grietas anticipa la rareza.
+-- onDone se llama cuando termina la animación del huevo.
+function Reveal.egg(id: string, shiny: boolean)
+	table.insert(queue, function()
+		local rarity = rarityOf(id)
+		local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 10 }, gui)
+		local dim = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+		}, layer)
+		tween(dim, 0.3, { BackgroundTransparency = 0.35 })
+		local egg = new("Frame", {
+			Size = UDim2.fromOffset(170, 220),
+			Position = UDim2.fromScale(0.5, 0.48),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.fromRGB(250, 240, 220),
+		}, layer)
+		corner(egg)
+		new("UIGradient", {
+			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(220, 200, 170)),
+			Rotation = 90,
+		}, egg)
+		local glow = new("UIStroke", { Color = rarity.color, Thickness = 0, Transparency = 0.2 }, egg)
+
+		-- Grietas
+		local cracks = {}
+		for i = 1, 6 do
+			local c = new("Frame", {
+				Size = UDim2.fromOffset(4, math.random(30, 60)),
+				Position = UDim2.fromScale(0.3 + math.random() * 0.4, 0.25 + math.random() * 0.5),
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Rotation = math.random(-60, 60),
+				BackgroundColor3 = rarity.color,
+				BorderSizePixel = 0,
+				Visible = false,
+			}, egg)
+			cracks[i] = c
+		end
+
+		local duration = 2.4 + rarity.order * 0.25
+		local t0 = os.clock()
+		local nextCrack = 1
+		while os.clock() - t0 < duration do
+			local k = (os.clock() - t0) / duration
+			egg.Rotation = math.sin(os.clock() * (20 + k * 30)) * (4 + k * 14)
+			glow.Thickness = k * (4 + rarity.order * 2)
+			if k > nextCrack / 7 and cracks[nextCrack] then
+				cracks[nextCrack].Visible = true
+				sound(0.8 + nextCrack * 0.1, 0.4)
+				nextCrack += 1
+			end
+			task.wait()
+		end
+		local flash = new("Frame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundColor3 = rarity.color:Lerp(Color3.new(1, 1, 1), 0.5),
+			BorderSizePixel = 0,
+		}, layer)
+		tween(flash, 0.5, { BackgroundTransparency = 1 })
+		egg:Destroy()
+		tween(dim, 0.3, { BackgroundTransparency = 1 })
+		task.wait(0.35)
+		layer:Destroy()
+		if rarity.order <= 2 then
+			popup(id, shiny, "nest")
+		else
+			big(id, shiny)
+		end
+	end)
+	pump()
+end
+
+-- Anuncio a todo el servidor
+function Reveal.announce(playerName: string, id: string, shiny: boolean)
+	local rarity = rarityOf(id)
+	local data = Config.Creatures[id]
+	local banner = new("Frame", {
+		Size = UDim2.fromOffset(560, 56),
+		Position = UDim2.new(0.5, 0, 0, -80),
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundColor3 = Color3.fromRGB(15, 10, 25),
+		BackgroundTransparency = 0.1,
+		ZIndex = 20,
+	}, gui)
+	corner(banner, 16)
+	new("UIStroke", { Color = rarity.color, Thickness = 3 }, banner)
+	new("TextLabel", {
+		Size = UDim2.new(1, -20, 1, -10),
+		Position = UDim2.fromOffset(10, 5),
+		BackgroundTransparency = 1,
+		RichText = true,
+		Text = string.format(
+			'🌟 <b>%s</b> ha conseguido <font color="#%s"><b>%s%s</b></font> (%s)',
+			playerName,
+			rarity.color:ToHex(),
+			if shiny then "✨ " else "",
+			data.name,
+			rarity.name
+		),
+		TextColor3 = Color3.new(1, 1, 1),
+		TextScaled = true,
+		Font = FONT,
+		ZIndex = 21,
+	}, banner)
+	tween(banner, 0.4, { Position = UDim2.new(0.5, 0, 0, 6) }, Enum.EasingStyle.Back)
+	task.delay(4.5, function()
+		tween(banner, 0.3, { Position = UDim2.new(0.5, 0, 0, -80) })
+		task.delay(0.35, function()
+			banner:Destroy()
+		end)
+	end)
+end
+
+function Reveal.isBusy(): boolean
+	return running
+end
+
+function Reveal.init()
+	gui = new("ScreenGui", {
+		Name = "Reveal",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 50,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	}, player:WaitForChild("PlayerGui"))
+end
+
+return Reveal
