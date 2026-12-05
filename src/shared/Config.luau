@@ -1,176 +1,119 @@
 --!strict
--- Configuración central del juego: rarezas, criaturas, mundos de los portales, maná y mejoras.
+-- Configuración central: rarezas, criaturas, mundos, maná (fuerza), huevos y tienda.
 -- Todo el balance se ajusta aquí.
 
 local Config = {}
+local rgb = Color3.fromRGB
 
 ----------------------------------------------------------------------
 -- Rarezas
 ----------------------------------------------------------------------
-export type Rarity = {
-	name: string,
-	order: number,
-	color: Color3,
-	income: number, -- monedas por segundo en el santuario
-}
+export type Rarity = { name: string, order: number, color: Color3, income: number }
 
 Config.Rarities = {
-	Comun = { name = "Común", order = 1, color = Color3.fromRGB(200, 200, 200), income = 1 },
-	Rara = { name = "Rara", order = 2, color = Color3.fromRGB(70, 150, 255), income = 5 },
-	Epica = { name = "Épica", order = 3, color = Color3.fromRGB(175, 80, 255), income = 25 },
-	Legendaria = { name = "Legendaria", order = 4, color = Color3.fromRGB(255, 190, 40), income = 120 },
-	Mitica = { name = "Mítica", order = 5, color = Color3.fromRGB(255, 60, 110), income = 600 },
-	Secreta = { name = "Secreta", order = 6, color = Color3.fromRGB(20, 255, 200), income = 3000 },
+	Comun = { name = "Común", order = 1, color = rgb(180, 190, 200), income = 2 },
+	Rara = { name = "Rara", order = 2, color = rgb(10, 108, 255), income = 10 },
+	Epica = { name = "Épica", order = 3, color = rgb(204, 0, 255), income = 50 },
+	Legendaria = { name = "Legendaria", order = 4, color = rgb(255, 196, 0), income = 250 },
+	Mitica = { name = "Mítica", order = 5, color = rgb(255, 10, 60), income = 1200 },
+	Secreta = { name = "Secreta", order = 6, color = rgb(0, 240, 255), income = 6000 },
 } :: { [string]: Rarity }
 
 Config.RarityOrder = { "Comun", "Rara", "Epica", "Legendaria", "Mitica", "Secreta" }
 
--- Variante "Brillante": multiplica los ingresos.
 Config.ShinyMultiplier = 3
-Config.ShinyBaseChance = 0.02 -- 2 % por captura, multiplicado por la suerte
+Config.ShinyBaseChance = 0.02
 
 ----------------------------------------------------------------------
--- Criaturas (modelos provisionales; shape: pez | medusa | plana | anguila)
+-- Criaturas (modelos voxel en ReplicatedStorage.Shared.Models)
 ----------------------------------------------------------------------
-export type Creature = {
-	name: string,
-	rarity: string,
-	shape: string,
-	color: Color3,
-	accent: Color3,
-	size: number,
-}
+export type Creature = { name: string, rarity: string, model: string, scale: number }
 
-local function c(name, rarity, shape, color, accent, size): Creature
-	return { name = name, rarity = rarity, shape = shape, color = color, accent = accent, size = size }
+local function c(name: string, rarity: string, model: string, scale: number): Creature
+	return { name = name, rarity = rarity, model = model, scale = scale }
 end
-local rgb = Color3.fromRGB
 
 Config.Creatures = {
-	-- Mundo 1: Bosque Encantado
-	ZorroArcano = c("Zorro Arcano", "Comun", "pez", rgb(150, 110, 255), rgb(95, 243, 255), 2),
-	SetaSaltarina = c("Seta Saltarina", "Comun", "medusa", rgb(255, 80, 80), rgb(255, 255, 255), 2),
-	BuhoLunar = c("Búho Lunar", "Rara", "medusa", rgb(47, 79, 184), rgb(95, 243, 255), 2.4),
-	-- Mundo 2: Cueva de Cristal
-	GolemCuarzo = c("Gólem de Cuarzo", "Rara", "medusa", rgb(220, 180, 255), rgb(255, 255, 255), 2.8),
-	MurcielagoGema = c("Murciélago Gema", "Rara", "plana", rgb(90, 40, 140), rgb(80, 255, 200), 2.4),
-	SerpienteCristal = c("Serpiente de Cristal", "Epica", "anguila", rgb(150, 240, 255), rgb(255, 255, 255), 3),
-	-- Mundo 3: Volcán
-	SalamandraIgnea = c("Salamandra Ígnea", "Epica", "anguila", rgb(255, 110, 30), rgb(255, 230, 80), 3),
-	ToroMagma = c("Toro de Magma", "Epica", "pez", rgb(90, 30, 20), rgb(255, 120, 20), 3.4),
-	FenixBrasa = c("Fénix de Brasa", "Legendaria", "pez", rgb(255, 90, 20), rgb(255, 240, 120), 3.6),
-	-- Mundo 4: Abismo
-	MantaAbisal = c("Manta Abisal", "Legendaria", "plana", rgb(20, 30, 80), rgb(80, 200, 255), 4),
-	KrakenSombrio = c("Kraken Sombrío", "Legendaria", "medusa", rgb(60, 20, 90), rgb(200, 80, 255), 4),
-	LeviatanNegro = c("Leviatán Negro", "Mitica", "anguila", rgb(15, 15, 30), rgb(255, 60, 110), 5),
-	-- Mundo 5: Reino Celestial
-	GrifoAstral = c("Grifo Astral", "Legendaria", "pez", rgb(255, 230, 150), rgb(120, 200, 255), 4),
-	UnicornioAurora = c("Unicornio Aurora", "Mitica", "pez", rgb(255, 255, 255), rgb(255, 130, 230), 4.4),
-	DragonCeleste = c("Dragón Celeste", "Mitica", "anguila", rgb(150, 255, 230), rgb(255, 120, 220), 5),
-	-- Mundo 6: Vacío
-	QuimeraVacio = c("Quimera del Vacío", "Mitica", "plana", rgb(40, 0, 60), rgb(180, 60, 255), 4.5),
-	OjoEterno = c("Ojo Eterno", "Secreta", "medusa", rgb(10, 10, 20), rgb(20, 255, 200), 4.5),
-	-- Mundo 7: Origen
-	TitanEstelar = c("Titán Estelar", "Secreta", "anguila", rgb(20, 20, 40), rgb(120, 200, 255), 5.5),
-	FenixPrimordial = c("Fénix Primordial", "Secreta", "pez", rgb(255, 250, 220), rgb(255, 200, 60), 5),
+	ZorroArcano = c("Zorro Arcano", "Comun", "ZorroArcano", 1),
+	ConejoMusgo = c("Conejo de Musgo", "Comun", "ConejoMusgo", 1),
+	BuhoLunar = c("Búho Lunar", "Rara", "BuhoLunar", 1.1),
+	AjoloteCristal = c("Ajolote de Cristal", "Rara", "AjoloteCristal", 1.1),
+	PinguinoGema = c("Pingüino Gema", "Epica", "PinguinoGema", 1.2),
+	PandaBrasa = c("Panda de Brasa", "Epica", "PandaBrasa", 1.25),
+	PatoIgneo = c("Pato Ígneo", "Legendaria", "PatoIgneo", 1.35),
+	AjoloteAbisal = c("Ajolote Abisal", "Legendaria", "AjoloteAbisal", 1.4),
+	BuhoSombrio = c("Búho Sombrío", "Mitica", "BuhoSombrio", 1.5),
+	ZorroAstral = c("Zorro Astral", "Legendaria", "ZorroAstral", 1.5),
+	ConejoAurora = c("Conejo Aurora", "Mitica", "ConejoAurora", 1.6),
+	PandaVacio = c("Panda del Vacío", "Mitica", "PandaVacio", 1.7),
+	PinguinoEterno = c("Pingüino Eterno", "Secreta", "PinguinoEterno", 1.9),
+	PatoPrimordial = c("Pato Primordial", "Secreta", "PatoPrimordial", 2),
 } :: { [string]: Creature }
 
 ----------------------------------------------------------------------
--- Mundos de los portales. Cada tirada empieza en el mundo 1; en cada portal
--- la suerte decide si pasas al siguiente (pass = probabilidad base).
+-- Mundos. Cada conjuro empieza en el mundo 1; en cada portal tu MANÁ
+-- (fuerza) y tu suerte deciden si pasas al siguiente.
+-- need = maná con el que ese portal se abre con su probabilidad base.
 ----------------------------------------------------------------------
 export type World = {
-	name: string,
-	color: Color3,
-	sky: Color3,
-	pass: number,
-	spawns: { [string]: number },
+	name: string, color: Color3, sky: Color3, pass: number, need: number,
+	hatch: number, egg: { Color3 }, spawns: { [string]: number },
 }
 
 Config.Worlds = {
-	{ name = "Bosque Encantado", color = rgb(90, 200, 110), sky = rgb(30, 70, 45), pass = 1,
-		spawns = { ZorroArcano = 60, SetaSaltarina = 35, BuhoLunar = 5 } },
-	{ name = "Cueva de Cristal", color = rgb(170, 140, 255), sky = rgb(40, 30, 80), pass = 0.45,
-		spawns = { GolemCuarzo = 55, MurcielagoGema = 35, SerpienteCristal = 10 } },
-	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.35,
-		spawns = { SalamandraIgnea = 55, ToroMagma = 35, FenixBrasa = 10 } },
-	{ name = "Abismo", color = rgb(40, 90, 200), sky = rgb(5, 10, 30), pass = 0.3,
-		spawns = { MantaAbisal = 55, KrakenSombrio = 40, LeviatanNegro = 5 } },
-	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.22,
-		spawns = { GrifoAstral = 55, UnicornioAurora = 37, DragonCeleste = 8 } },
-	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.15,
-		spawns = { QuimeraVacio = 80, OjoEterno = 20 } },
-	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.08,
-		spawns = { TitanEstelar = 55, FenixPrimordial = 45 } },
+	{ name = "Bosque Encantado", color = rgb(90, 220, 110), sky = rgb(30, 70, 45), pass = 1, need = 0, hatch = 15,
+		egg = { rgb(140, 240, 120), rgb(255, 255, 255) }, spawns = { ZorroArcano = 55, ConejoMusgo = 40, BuhoLunar = 5 } },
+	{ name = "Cueva de Cristal", color = rgb(110, 200, 255), sky = rgb(30, 40, 90), pass = 0.6, need = 30, hatch = 40,
+		egg = { rgb(110, 220, 255), rgb(180, 100, 255) }, spawns = { AjoloteCristal = 60, BuhoLunar = 30, PinguinoGema = 10 } },
+	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.5, need = 200, hatch = 90,
+		egg = { rgb(255, 90, 30), rgb(255, 220, 60) }, spawns = { PandaBrasa = 55, PinguinoGema = 35, PatoIgneo = 10 } },
+	{ name = "Abismo", color = rgb(40, 90, 230), sky = rgb(5, 10, 30), pass = 0.45, need = 1200, hatch = 180,
+		egg = { rgb(30, 50, 150), rgb(0, 255, 210) }, spawns = { AjoloteAbisal = 55, PatoIgneo = 38, BuhoSombrio = 7 } },
+	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.4, need = 7000, hatch = 360,
+		egg = { rgb(255, 230, 120), rgb(255, 255, 255) }, spawns = { ZorroAstral = 60, ConejoAurora = 32, BuhoSombrio = 8 } },
+	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.35, need = 40000, hatch = 720,
+		egg = { rgb(40, 20, 60), rgb(200, 80, 255) }, spawns = { PandaVacio = 80, PinguinoEterno = 20 } },
+	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.3, need = 250000, hatch = 1500,
+		egg = { rgb(255, 255, 255), rgb(255, 60, 220) }, spawns = { PinguinoEterno = 50, PatoPrimordial = 50 } },
 } :: { World }
 
-Config.MaxPass = 0.9 -- ningún portal se pasa seguro
+Config.MaxPass = 0.92
 
 ----------------------------------------------------------------------
--- Maná: cada tirada cuesta 1. Se carga solo (también AFK).
+-- Maná = fuerza. Se gana leyendo el Grimorio (también AFK) y canalizando (activo).
 ----------------------------------------------------------------------
-Config.Mana = {
-	start = 10,
-	chargeTime = 8, -- segundos por punto
-	timePerLevel = 0.6,
-	minChargeTime = 2.5,
-	baseMax = 20,
-	maxPerLevel = 10,
+Config.Book = {
+	range = 14, -- distancia máxima al atril para seguir leyendo
+	perSecond = 1, -- maná por segundo leyendo (nivel 0)
+	perLevel = 0.6, -- +60 % por nivel del Grimorio
+	channelBonus = 0.5, -- cada canalización da este % del ritmo por segundo
+	channelPerSecond = 6, -- máximo de canalizaciones que cuentan por segundo
 }
 
-----------------------------------------------------------------------
--- Racha: tirar seguido sube la suerte (premia jugar activo)
-----------------------------------------------------------------------
-Config.Streak = {
-	multipliers = { 1, 1.25, 1.5, 2, 3 }, -- índice = nivel + 1
-	rollsPerLevel = 5, -- tiradas seguidas para subir un nivel
-	timeout = 20, -- segundos sin tirar antes de perderla
-}
+Config.ConjureCooldown = 1.5
 
 ----------------------------------------------------------------------
--- Ruleta
+-- Incubadoras
 ----------------------------------------------------------------------
-Config.Roulette = {
-	chargeTime = 15 * 60,
-	activeMultiplier = 2,
-	maxSpins = 3,
-	segments = {
-		{ label = "Común", kind = "rarity", value = "Comun", weight = 30 },
-		{ label = "500 💰", kind = "coins", value = 500, weight = 20 },
-		{ label = "Rara", kind = "rarity", value = "Rara", weight = 22 },
-		{ label = "MÍTICA", kind = "rarity", value = "Mitica", weight = 0.8 },
-		{ label = "Común", kind = "rarity", value = "Comun", weight = 15 },
-		{ label = "Épica", kind = "rarity", value = "Epica", weight = 9 },
-		{ label = "5.000 💰", kind = "coins", value = 5000, weight = 4 },
-		{ label = "Legendaria", kind = "rarity", value = "Legendaria", weight = 2.2 },
-	},
-}
+Config.Incubators = { base = 2, max = 8 }
 
 ----------------------------------------------------------------------
--- Tienda de mejoras
+-- Tienda
 ----------------------------------------------------------------------
-export type Upgrade = {
-	name: string,
-	description: string,
-	maxLevel: number,
-	baseCost: number,
-	growth: number,
-}
+export type Upgrade = { name: string, description: string, icon: string, maxLevel: number, baseCost: number, growth: number }
 
 Config.Upgrades = {
-	wand = { name = "Varita", description = "+20 % de suerte en los portales", maxLevel = 20, baseCost = 100, growth = 1.75 },
-	mana = { name = "Pozo de maná", description = "Más maná y se carga más rápido", maxLevel = 10, baseCost = 250, growth = 2.0 },
-	sanctuary = { name = "Torre", description = "+2 pedestales que generan dinero", maxLevel = 10, baseCost = 300, growth = 2.0 },
+	wand = { name = "Varita", description = "+20 % de suerte en los portales", icon = "🪄", maxLevel = 25, baseCost = 60, growth = 1.7 },
+	book = { name = "Grimorio", description = "+60 % de maná al leer", icon = "📖", maxLevel = 25, baseCost = 40, growth = 1.65 },
+	incubator = { name = "Incubadora", description = "+1 huevo incubando a la vez", icon = "🥚", maxLevel = 6, baseCost = 150, growth = 3 },
+	warmth = { name = "Calor mágico", description = "Los huevos eclosionan un 10 % antes", icon = "🔥", maxLevel = 8, baseCost = 300, growth = 2.2 },
+	pedestal = { name = "Pedestales", description = "+2 criaturas expuestas que dan dinero", icon = "🏛️", maxLevel = 5, baseCost = 250, growth = 2.5 },
 } :: { [string]: Upgrade }
 
-Config.UpgradeOrder = { "wand", "mana", "sanctuary" }
+Config.UpgradeOrder = { "book", "wand", "incubator", "warmth", "pedestal" }
 
-Config.Sanctuary = {
-	baseSlots = 3,
-	perLevel = 2,
-	maxInventory = 150,
-}
-
+Config.Pedestals = { base = 4, perLevel = 2 }
+Config.MaxInventory = 200
 Config.SellSeconds = 30
 
 ----------------------------------------------------------------------
@@ -182,40 +125,42 @@ function Config.upgradeCost(key: string, level: number): number
 end
 
 function Config.creatureIncome(id: string, shiny: boolean?): number
-	local c = Config.Creatures[id]
-	local base = Config.Rarities[c.rarity].income
+	local base = Config.Rarities[Config.Creatures[id].rarity].income
 	return if shiny then base * Config.ShinyMultiplier else base
-end
-
-function Config.streakMultiplier(level: number): number
-	local m = Config.Streak.multipliers
-	return m[math.clamp(level + 1, 1, #m)]
 end
 
 function Config.wandLuck(level: number): number
 	return 1 + level * 0.2
 end
 
-function Config.manaMax(level: number): number
-	return Config.Mana.baseMax + level * Config.Mana.maxPerLevel
+function Config.manaRate(bookLevel: number): number
+	return Config.Book.perSecond * (1 + bookLevel * Config.Book.perLevel)
 end
 
-function Config.manaChargeTime(level: number): number
-	return math.max(Config.Mana.minChargeTime, Config.Mana.chargeTime - level * Config.Mana.timePerLevel)
+function Config.incubatorSlots(level: number): number
+	return math.min(Config.Incubators.max, Config.Incubators.base + level)
 end
 
--- Probabilidad de pasar el portal hacia el mundo i con una suerte dada
-function Config.passChance(i: number, luck: number): number
-	return math.min(Config.MaxPass, Config.Worlds[i].pass * luck)
+function Config.pedestalSlots(level: number): number
+	return Config.Pedestals.base + level * Config.Pedestals.perLevel
 end
 
-function Config.worldOf(id: string): number
-	for i, w in Config.Worlds do
-		if w.spawns[id] then
-			return i
-		end
+function Config.hatchTime(world: number, warmth: number): number
+	return Config.Worlds[world].hatch * (0.9 ^ warmth)
+end
+
+-- Fuerza del maná frente a lo que pide un portal: 0 sin maná, 1 justo, hasta 2.5 si te sobra mucho
+function Config.power(mana: number, need: number): number
+	if need <= 0 then
+		return 1
 	end
-	return 1
+	return math.clamp((mana / need) ^ 0.6, 0, 2.5)
+end
+
+-- Probabilidad de pasar el portal hacia el mundo i
+function Config.passChance(i: number, mana: number, luck: number): number
+	local w = Config.Worlds[i]
+	return math.min(Config.MaxPass, w.pass * luck * Config.power(mana, w.need))
 end
 
 function Config.formatNumber(n: number): string
@@ -229,6 +174,16 @@ function Config.formatNumber(n: number): string
 	end
 	local s = tostring(n)
 	return (s:reverse():gsub("(%d%d%d)", "%1."):reverse():gsub("^%.", ""))
+end
+
+function Config.formatTime(s: number): string
+	s = math.max(0, math.ceil(s))
+	if s >= 3600 then
+		return string.format("%dh %02dm", s // 3600, (s % 3600) // 60)
+	elseif s >= 60 then
+		return string.format("%dm %02ds", s // 60, s % 60)
+	end
+	return s .. "s"
 end
 
 return Config

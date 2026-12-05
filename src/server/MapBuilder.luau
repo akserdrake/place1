@@ -1,200 +1,479 @@
 --!strict
--- Genera el mapa en tiempo de ejecución: una fila de torres cerradas, cada una con su portal.
--- Geometría provisional: se sustituirá por modelos de verdad.
+-- Genera el mapa en tiempo de ejecución, todo en piezas con studs (estilo voxel):
+--   · Un pasillo central común con el PORTAL en el medio y el GRIMORIO al fondo.
+--   · 4 recintos a cada lado del pasillo, abiertos hacia él (incubadoras + pedestales).
+--   · Muros exteriores: el mapa está cerrado, solo hay un camino.
 
 local Lighting = game:GetService("Lighting")
 
 local MapBuilder = {}
 
 local map: Folder
+local hex = Color3.fromHex
 
-local function block(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, parent: Instance?): Part
+-- Paleta (pocos colores, cada uno con su función)
+local P = {
+	grass = hex("5fcf4a"), grassDark = hex("3fae38"),
+	stone = hex("a8a4c8"), stoneDark = hex("6e6a94"), stoneLight = hex("d6d2f0"),
+	path = hex("7a52d8"), pathLight = hex("a07aff"),
+	wood = hex("9a5a2a"), woodDark = hex("6e3a18"),
+	leaf = hex("3fbf5a"), leafLight = hex("7fe36a"), leafDark = hex("2a8a3f"),
+	gold = hex("ffc800"), magic = hex("cc00ff"), cyan = hex("00e5ff"),
+	roof = hex("5e00b0"),
+}
+
+local STUDS = { "TopSurface", "BottomSurface", "FrontSurface", "BackSurface", "LeftSurface", "RightSurface" }
+
+local function block(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3, opts: { [string]: any }?): Part
+	local o = opts or {}
 	local p = Instance.new("Part")
 	p.Name = name
 	p.Anchored = true
 	p.Size = size
 	p.CFrame = cf
 	p.Color = color
-	p.Material = material or Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = parent or map
+	if o.neon then
+		p.Material = Enum.Material.Neon
+	else
+		p.Material = Enum.Material.Plastic
+		for _, f in STUDS do
+			(p :: any)[f] = Enum.SurfaceType.Studs
+		end
+	end
+	if o.shape then
+		p.Shape = o.shape
+	end
+	if o.noCollide then
+		p.CanCollide = false
+	end
+	p.Transparency = o.transparency or 0
+	p.CastShadow = not o.neon
+	p.Parent = parent
 	return p
 end
 
-local function billboard(parent: BasePart, text: string, offset: number, size: Vector2?)
+local function light(parent: BasePart, color: Color3, range: number, brightness: number?)
+	local l = Instance.new("PointLight")
+	l.Color = color
+	l.Range = range
+	l.Brightness = brightness or 1.5
+	l.Shadows = false
+	l.Parent = parent
+end
+
+----------------------------------------------------------------------
+-- Props voxel
+----------------------------------------------------------------------
+-- Árbol: tronco con raíces y 5 copas superpuestas (oscuro abajo, claro arriba)
+local function tree(parent: Instance, base: CFrame, s: number)
+	local m = Instance.new("Model")
+	m.Name = "Tree"
+	block(m, "Trunk", Vector3.new(3, 12, 3) * s, base * CFrame.new(0, 6 * s, 0), P.wood)
+	block(m, "Root", Vector3.new(5, 2, 5) * s, base * CFrame.new(0, 1 * s, 0), P.woodDark)
+	local clumps = {
+		{ Vector3.new(11, 6, 11), Vector3.new(0, 13, 0), P.leafDark },
+		{ Vector3.new(8, 6, 8), Vector3.new(3, 16, 1), P.leaf },
+		{ Vector3.new(8, 6, 8), Vector3.new(-3, 16, -1), P.leaf },
+		{ Vector3.new(7, 5, 7), Vector3.new(0, 19, 2), P.leaf },
+		{ Vector3.new(6, 4, 6), Vector3.new(0, 21, -1), P.leafLight },
+	}
+	for i, cl in clumps do
+		block(m, "Leaves" .. i, cl[1] * s, base * CFrame.new(cl[2] * s), cl[3])
+	end
+	m.Parent = parent
+end
+
+-- Farol: poste, jaula con barras y luz dentro (nunca un cubo suelto)
+local function lantern(parent: Instance, base: CFrame, color: Color3)
+	local m = Instance.new("Model")
+	m.Name = "Lantern"
+	block(m, "Post", Vector3.new(1.2, 9, 1.2), base * CFrame.new(0, 4.5, 0), P.woodDark)
+	block(m, "Base", Vector3.new(2.6, 1, 2.6), base * CFrame.new(0, 0.5, 0), P.stoneDark)
+	block(m, "Floor", Vector3.new(3, 0.6, 3), base * CFrame.new(0, 9.3, 0), P.woodDark)
+	local core = block(m, "Glow", Vector3.new(1.6, 2, 1.6), base * CFrame.new(0, 10.6, 0), color, { neon = true, noCollide = true })
+	for _, d in { Vector3.new(1.2, 0, 1.2), Vector3.new(-1.2, 0, 1.2), Vector3.new(1.2, 0, -1.2), Vector3.new(-1.2, 0, -1.2) } do
+		block(m, "Bar", Vector3.new(0.4, 2.6, 0.4), base * CFrame.new(d + Vector3.new(0, 10.9, 0)), P.woodDark)
+	end
+	block(m, "Cap", Vector3.new(3.4, 0.8, 3.4), base * CFrame.new(0, 12.5, 0), P.roof)
+	block(m, "Tip", Vector3.new(1.6, 0.8, 1.6), base * CFrame.new(0, 13.3, 0), P.roof)
+	light(core, color, 22, 2)
+	m.Parent = parent
+end
+
+-- Cristal mágico escalonado (ancho abajo, fino arriba) sobre una base de piedra
+local function crystal(parent: Instance, base: CFrame, color: Color3, s: number)
+	local m = Instance.new("Model")
+	m.Name = "Crystal"
+	block(m, "Rock", Vector3.new(5, 1.5, 5) * s, base * CFrame.new(0, 0.75 * s, 0), P.stoneDark)
+	local steps = { { 3, 4 }, { 2.2, 3 }, { 1.4, 2.4 }, { 0.7, 1.6 } }
+	local y = 1.5
+	for i, st in steps do
+		local p = block(m, "Shard" .. i, Vector3.new(st[1], st[2], st[1]) * s, base * CFrame.new(0, (y + st[2] / 2) * s, 0), color, { neon = i >= 3 })
+		if i < 3 then
+			p.Color = color:Lerp(Color3.new(0, 0, 0), 0.25)
+		end
+		y += st[2]
+	end
+	light(m:FindFirstChild("Shard4") :: BasePart, color, 16, 1)
+	m.Parent = parent
+end
+
+----------------------------------------------------------------------
+-- Dimensiones
+----------------------------------------------------------------------
+local CORRIDOR_W = 60 -- ancho del pasillo central (eje X)
+local LENGTH = 300 -- largo del pasillo (eje Z)
+local PLOT_W, PLOT_D = 62, 70 -- recinto: ancho a lo largo del pasillo, fondo hacia fuera
+local PLOT_Z = { -105, -35, 35, 105 }
+local OUTER_X = CORRIDOR_W / 2 + PLOT_D + 4
+
+MapBuilder.PortalPosition = Vector3.new(0, 15, 0)
+MapBuilder.BookPosition = Vector3.new(0, 0, -128)
+
+local function buildGround()
+	block(map, "Ground", Vector3.new(OUTER_X * 2 + 8, 4, LENGTH + 20), CFrame.new(0, -2, 0), P.grassDark)
+	-- Pasillo: losas de piedra y una franja mágica en el centro
+	block(map, "Corridor", Vector3.new(CORRIDOR_W - 4, 1, LENGTH), CFrame.new(0, 0.5, 0), P.stone)
+	block(map, "CorridorStripe", Vector3.new(10, 1.2, LENGTH), CFrame.new(0, 0.6, 0), P.path)
+	for z = -LENGTH / 2 + 10, LENGTH / 2 - 10, 20 do
+		block(map, "StripeTile", Vector3.new(4, 1.4, 4), CFrame.new(0, 0.7, z), P.pathLight)
+	end
+	-- Muros exteriores con almenas
+	local wallH = 22
+	local function wall(size: Vector3, cf: CFrame)
+		local w = block(map, "Wall", size, cf, P.stoneDark)
+		w.Material = Enum.Material.Plastic
+		block(map, "WallTrim", Vector3.new(size.X + 1, 2, size.Z + 1), cf * CFrame.new(0, size.Y / 2 + 1, 0), P.stoneLight)
+	end
+	wall(Vector3.new(4, wallH, LENGTH + 16), CFrame.new(-OUTER_X - 2, wallH / 2, 0))
+	wall(Vector3.new(4, wallH, LENGTH + 16), CFrame.new(OUTER_X + 2, wallH / 2, 0))
+	wall(Vector3.new(OUTER_X * 2 + 8, wallH, 4), CFrame.new(0, wallH / 2, -LENGTH / 2 - 6))
+	wall(Vector3.new(OUTER_X * 2 + 8, wallH, 4), CFrame.new(0, wallH / 2, LENGTH / 2 + 6))
+	-- Farolillos a lo largo del pasillo y árboles en los huecos entre recintos
+	for z = -LENGTH / 2 + 30, LENGTH / 2 - 10, 35 do
+		lantern(map, CFrame.new(-CORRIDOR_W / 2 + 4, 1, z), P.gold)
+		lantern(map, CFrame.new(CORRIDOR_W / 2 - 4, 1, z), P.gold)
+	end
+	for _, z in { -140, -70, 0, 70, 140 } do
+		for _, sx in { -1, 1 } do
+			tree(map, CFrame.new(sx * (CORRIDOR_W / 2 + PLOT_D / 2 + 2), 0, z), 0.9)
+		end
+	end
+	-- Entrada sur: árboles grandes y cristales
+	for _, sx in { -1, 1 } do
+		tree(map, CFrame.new(sx * 18, 1, LENGTH / 2 - 8), 1.2)
+		crystal(map, CFrame.new(sx * 8, 1, LENGTH / 2 - 14), P.cyan, 1.2)
+	end
+end
+
+----------------------------------------------------------------------
+-- El portal comunitario (centro del pasillo)
+----------------------------------------------------------------------
+local function buildPortal()
+	local m = Instance.new("Model")
+	m.Name = "Portal"
+	local c = MapBuilder.PortalPosition
+	-- Estrado escalonado
+	block(m, "Dais1", Vector3.new(44, 1.5, 30), CFrame.new(0, 1.25, 0), P.stoneDark)
+	block(m, "Dais2", Vector3.new(36, 1.5, 22), CFrame.new(0, 2.75, 0), P.stone)
+	block(m, "Dais3", Vector3.new(28, 1, 14), CFrame.new(0, 4, 0), P.path)
+	-- Arco de piedra: bloques alrededor de un anillo (en el plano XY, se ve desde los dos lados del pasillo)
+	local R, n = 12, 28
+	for k = 1, n do
+		local a = k / n * math.pi * 2
+		local pos = c + Vector3.new(math.cos(a) * (R + 2.2), math.sin(a) * (R + 2.2), 0)
+		if pos.Y > 3.5 then
+			block(m, "Arch", Vector3.new(4.4, 4.4, 5), CFrame.new(pos) * CFrame.Angles(0, 0, a), if k % 2 == 0 then P.stoneDark else P.stone)
+		end
+	end
+	-- Anillo de runas (neón)
+	for k = 1, 36 do
+		local a = k / 36 * math.pi * 2
+		local pos = c + Vector3.new(math.cos(a) * R, math.sin(a) * R, 0)
+		if pos.Y > 4 then
+			block(m, "Rune", Vector3.new(1.4, 1.4, 5.4), CFrame.new(pos) * CFrame.Angles(0, 0, a), P.magic, { neon = true, noCollide = true })
+		end
+	end
+	-- Pilares a los lados con cristales encima
+	for _, sx in { -1, 1 } do
+		block(m, "Pillar", Vector3.new(5, 22, 5), CFrame.new(sx * 19, 15, 0), P.stoneDark)
+		block(m, "PillarCap", Vector3.new(7, 2, 7), CFrame.new(sx * 19, 27, 0), P.stoneLight)
+		crystal(m, CFrame.new(sx * 19, 28, 0), P.magic, 1)
+	end
+	-- Membrana
+	local membrane = block(m, "Membrane", Vector3.new(0.6, R * 2 - 1, R * 2 - 1), CFrame.new(c) * CFrame.Angles(0, math.rad(90), 0), P.magic, { neon = true, noCollide = true, shape = Enum.PartType.Cylinder, transparency = 0.35 })
+	light(membrane, P.magic, 50, 3)
+	local att = Instance.new("Attachment")
+	att.Parent = membrane
+	local pe = Instance.new("ParticleEmitter")
+	pe.Rate = 30
+	pe.Lifetime = NumberRange.new(1.5, 2.5)
+	pe.Speed = NumberRange.new(1, 3)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 0) })
+	pe.Color = ColorSequence.new(P.magic, P.cyan)
+	pe.LightEmission = 1
+	pe.Parent = att
+	m.PrimaryPart = membrane
+
+	-- Cartel flotante
 	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset((size or Vector2.new(240, 60)).X, (size or Vector2.new(240, 60)).Y)
-	bb.StudsOffset = Vector3.new(0, offset, 0)
-	bb.MaxDistance = 180
-	bb.Parent = parent
+	bb.Size = UDim2.fromOffset(320, 80)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, R + 6, 0)
+	bb.MaxDistance = 250
+	bb.Parent = membrane
 	local t = Instance.new("TextLabel")
 	t.Size = UDim2.fromScale(1, 1)
 	t.BackgroundTransparency = 1
-	t.Text = text
+	t.Text = "PORTAL"
 	t.TextScaled = true
-	t.Font = Enum.Font.FredokaOne
+	t.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
 	t.TextColor3 = Color3.new(1, 1, 1)
-	t.TextStrokeTransparency = 0.2
 	t.Parent = bb
+	local st = Instance.new("UIStroke")
+	st.Thickness = 3.7
+	st.LineJoinMode = Enum.LineJoinMode.Bevel
+	st.Parent = t
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Color = ColorSequence.new(hex("ff2bd6"), hex("a800ff"))
+	g.Parent = t
+	m.Parent = map
+	return m
 end
 
-local PLOT_COUNT = 8
-local PLOT_W, PLOT_D = 64, 84
-local GAP = 16
-
-local function buildGround()
-	local width = PLOT_COUNT * (PLOT_W + GAP) + 40
-	block("Ground", Vector3.new(width, 4, PLOT_D + 60), CFrame.new(0, -2, 0), Color3.fromRGB(70, 130, 90), Enum.Material.Grass)
-	-- Muro del fondo (detrás de los portales) y muro trasero: el mapa está cerrado
-	block("BackWall", Vector3.new(width, 40, 4), CFrame.new(0, 20, -PLOT_D / 2 - 14), Color3.fromRGB(60, 50, 90), Enum.Material.Slate)
-	block("RearWall", Vector3.new(width, 20, 4), CFrame.new(0, 10, PLOT_D / 2 + 14), Color3.fromRGB(60, 50, 90), Enum.Material.Slate)
-	block("SideWallL", Vector3.new(4, 40, PLOT_D + 60), CFrame.new(-width / 2, 20, 0), Color3.fromRGB(60, 50, 90), Enum.Material.Slate)
-	block("SideWallR", Vector3.new(4, 40, PLOT_D + 60), CFrame.new(width / 2, 20, 0), Color3.fromRGB(60, 50, 90), Enum.Material.Slate)
-end
-
--- Portal de la torre: aro de neón + membrana. Lo que se ve al entrar en el juego.
-local function buildPortal(m: Model, cf: CFrame)
-	local center = cf * CFrame.new(0, 13, -PLOT_D / 2 + 6)
-	local folder = Instance.new("Model")
-	folder.Name = "Portal"
-	local radius = 10
-	local segments = 20
-	for i = 1, segments do
-		local a = i / segments * math.pi * 2
-		local p = block("Ring", Vector3.new(3.4, 3.4, 2), center * CFrame.new(math.cos(a) * radius, math.sin(a) * radius, 0) * CFrame.Angles(0, 0, a), Color3.fromRGB(180, 80, 255), Enum.Material.Neon, folder)
-		p.CanCollide = false
-	end
-	local membrane = block("Membrane", Vector3.new(0.6, radius * 2, radius * 2), center * CFrame.Angles(0, math.rad(90), 0), Color3.fromRGB(120, 40, 220), Enum.Material.Neon, folder)
-	membrane.Shape = Enum.PartType.Cylinder
-	membrane.Transparency = 0.35
-	membrane.CanCollide = false
-	local swirl = Instance.new("ParticleEmitter")
-	swirl.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	swirl.Color = ColorSequence.new(Color3.fromRGB(255, 160, 255), Color3.fromRGB(120, 220, 255))
-	swirl.Rate = 25
-	swirl.Lifetime = NumberRange.new(1, 2)
-	swirl.Speed = NumberRange.new(2, 4)
-	swirl.SpreadAngle = Vector2.new(180, 180)
-	swirl.Size = NumberSequence.new(1.2, 0)
-	swirl.LightEmission = 1
-	swirl.Parent = membrane
-	local light = Instance.new("PointLight")
-	light.Color = Color3.fromRGB(190, 110, 255)
-	light.Range = 30
-	light.Brightness = 3
-	light.Parent = membrane
-	local base = block("Base", Vector3.new(26, 2, 8), center * CFrame.new(0, -radius - 2, 0), Color3.fromRGB(70, 60, 100), Enum.Material.Slate, folder)
-	local _ = base
-	billboard(membrane, "🔮 PORTAL", radius + 4, Vector2.new(240, 60))
-	folder.PrimaryPart = membrane
-	folder.Parent = m
-end
-
--- Torres de los jugadores, en fila. Cada una: entrada (spawn) -> pedestales -> portal.
-local function buildPlots(): { Model }
-	local plots = {}
-	local folder = Instance.new("Folder")
-	folder.Name = "Plots"
-	folder.Parent = map
-	for i = 1, PLOT_COUNT do
-		local x = (i - (PLOT_COUNT + 1) / 2) * (PLOT_W + GAP)
-		local cf = CFrame.new(x, 0.5, 0)
-		local m = Instance.new("Model")
-		m.Name = "Plot" .. i
-		local floor = block("Floor", Vector3.new(PLOT_W, 1, PLOT_D), cf, Color3.fromRGB(70, 60, 110), Enum.Material.Pebble, m)
-		block("Path", Vector3.new(12, 0.2, PLOT_D), cf * CFrame.new(0, 0.6, 0), Color3.fromRGB(150, 120, 220), Enum.Material.SmoothPlastic, m)
-		-- Setos laterales: cada uno en su torre, solo se puede ir hacia delante
-		for _, side in { -1, 1 } do
-			block("Hedge", Vector3.new(3, 6, PLOT_D), cf * CFrame.new(side * (PLOT_W / 2 + 1.5), 3, 0), Color3.fromRGB(40, 110, 60), Enum.Material.Grass, m)
+----------------------------------------------------------------------
+-- El Grimorio (fondo norte del pasillo): atril con libro flotante
+----------------------------------------------------------------------
+local function buildLibrary()
+	local m = Instance.new("Model")
+	m.Name = "Library"
+	local b = MapBuilder.BookPosition
+	-- Plataforma circular escalonada
+	block(m, "Floor1", Vector3.new(1.5, 40, 40), CFrame.new(b + Vector3.new(0, 0.75, 0)) * CFrame.Angles(0, 0, math.rad(90)), P.stoneDark, { shape = Enum.PartType.Cylinder })
+	block(m, "Floor2", Vector3.new(1, 30, 30), CFrame.new(b + Vector3.new(0, 1.9, 0)) * CFrame.Angles(0, 0, math.rad(90)), P.roof, { shape = Enum.PartType.Cylinder })
+	-- Círculo de lectura (donde hay que ponerse)
+	local circle = block(m, "ReadCircle", Vector3.new(0.3, 22, 22), CFrame.new(b + Vector3.new(0, 2.45, 6)) * CFrame.Angles(0, 0, math.rad(90)), P.gold, { neon = true, noCollide = true, shape = Enum.PartType.Cylinder, transparency = 0.5 })
+	circle.CanQuery = false
+	-- Atril
+	block(m, "LecternBase", Vector3.new(4, 1, 4), CFrame.new(b + Vector3.new(0, 2.9, -4)), P.woodDark)
+	block(m, "LecternPost", Vector3.new(1.6, 4, 1.6), CFrame.new(b + Vector3.new(0, 5.4, -4)), P.wood)
+	block(m, "LecternTop", Vector3.new(5, 0.8, 3.5), CFrame.new(b + Vector3.new(0, 7.6, -4)) * CFrame.Angles(math.rad(-25), 0, 0), P.woodDark)
+	-- Libro abierto flotando (tapas + páginas) con brillo
+	local book = Instance.new("Model")
+	book.Name = "Book"
+	local bc = CFrame.new(b + Vector3.new(0, 10, -4)) * CFrame.Angles(math.rad(-25), 0, 0)
+	block(book, "CoverL", Vector3.new(2.6, 0.4, 3.4), bc * CFrame.new(-1.35, 0, 0) * CFrame.Angles(0, 0, math.rad(-8)), hex("8a00f0"))
+	block(book, "CoverR", Vector3.new(2.6, 0.4, 3.4), bc * CFrame.new(1.35, 0, 0) * CFrame.Angles(0, 0, math.rad(8)), hex("8a00f0"))
+	local pages = block(book, "Pages", Vector3.new(4.8, 0.3, 3), bc * CFrame.new(0, 0.3, 0), hex("fff6d0"), { neon = true, noCollide = true })
+	light(pages, P.gold, 24, 2.5)
+	book.PrimaryPart = pages
+	book.Parent = m
+	-- Estanterías voxel en semicírculo detrás
+	for k = -3, 3 do
+		local a = math.rad(k * 22)
+		local pos = b + Vector3.new(math.sin(a) * 17, 0, -math.cos(a) * 17)
+		local cf = CFrame.lookAt(pos, Vector3.new(b.X, pos.Y, b.Z))
+		block(m, "Shelf", Vector3.new(6, 14, 2.4), cf * CFrame.new(0, 9, 0), P.woodDark)
+		for row = 0, 3 do
+			local colors = { hex("ff1f2a"), hex("0062ff"), hex("12e600"), hex("ffc800"), hex("cc00ff") }
+			for i = 0, 3 do
+				block(m, "Tome", Vector3.new(1.1, 2.2, 0.6), cf * CFrame.new(-2 + i * 1.3, 4.4 + row * 3.2, -1.4), colors[(i + row + k) % #colors + 1])
+			end
 		end
-
-		local signPart = block("Sign", Vector3.new(24, 6, 1), cf * CFrame.new(0, 9, PLOT_D / 2 - 2), Color3.fromRGB(20, 30, 50), Enum.Material.SmoothPlastic, m)
-		signPart.CanCollide = false
-		local gui = Instance.new("SurfaceGui")
-		gui.Name = "OwnerGui"
-		gui.Face = Enum.NormalId.Back
-		gui.PixelsPerStud = 30
-		gui.Parent = signPart
-		local label = Instance.new("TextLabel")
-		label.Name = "Owner"
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Text = "Torre libre"
-		label.TextScaled = true
-		label.Font = Enum.Font.FredokaOne
-		label.TextColor3 = Color3.new(1, 1, 1)
-		label.Parent = gui
-
-		local spawnPoint = Instance.new("Part")
-		spawnPoint.Name = "SpawnPoint"
-		spawnPoint.Anchored = true
-		spawnPoint.CanCollide = false
-		spawnPoint.Transparency = 1
-		spawnPoint.Size = Vector3.new(4, 1, 4)
-		-- Mira hacia el portal (-Z)
-		spawnPoint.CFrame = cf * CFrame.new(0, 4, PLOT_D / 2 - 8)
-		spawnPoint.Parent = m
-
-		buildPortal(m, cf)
-
-		local display = Instance.new("Folder")
-		display.Name = "Display"
-		display.Parent = m
-
-		m.PrimaryPart = floor
-		m.Parent = folder
-		table.insert(plots, m)
+		block(m, "ShelfTop", Vector3.new(7, 1.2, 3), cf * CFrame.new(0, 16.6, 0), P.roof)
 	end
-	return plots
+	crystal(m, CFrame.new(b + Vector3.new(-16, 2.4, 8)), P.gold, 1.1)
+	crystal(m, CFrame.new(b + Vector3.new(16, 2.4, 8)), P.gold, 1.1)
+
+	local bb = Instance.new("BillboardGui")
+	bb.Size = UDim2.fromOffset(320, 80)
+	bb.StudsOffsetWorldSpace = Vector3.new(0, 7, 0)
+	bb.MaxDistance = 250
+	bb.Parent = pages
+	local t = Instance.new("TextLabel")
+	t.Size = UDim2.fromScale(1, 1)
+	t.BackgroundTransparency = 1
+	t.Text = "GRIMORIO"
+	t.TextScaled = true
+	t.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+	t.TextColor3 = Color3.new(1, 1, 1)
+	t.Parent = bb
+	local st = Instance.new("UIStroke")
+	st.Thickness = 3.7
+	st.LineJoinMode = Enum.LineJoinMode.Bevel
+	st.Parent = t
+	local g = Instance.new("UIGradient")
+	g.Rotation = 90
+	g.Color = ColorSequence.new(hex("ffe600"), hex("ff8a00"))
+	g.Parent = t
+	m.Parent = map
+	return m
 end
 
-local function setupLighting()
-	Lighting.ClockTime = 14
-	Lighting.Brightness = 2.2
-	Lighting.OutdoorAmbient = Color3.fromRGB(140, 140, 160)
-	if not Lighting:FindFirstChild("Bloom") then
-		local bloom = Instance.new("BloomEffect")
-		bloom.Intensity = 0.6
-		bloom.Size = 30
-		bloom.Threshold = 1.2
-		bloom.Parent = Lighting
+----------------------------------------------------------------------
+-- Recintos de los jugadores
+----------------------------------------------------------------------
+local INCUBATOR_SPOTS = {} -- local (x, z): 2 filas de 4 cerca de la entrada
+for row = 0, 1 do
+	for col = 0, 3 do
+		table.insert(INCUBATOR_SPOTS, Vector3.new(-21 + col * 14, 0, -16 + row * 11))
 	end
 end
+local PEDESTAL_SPOTS = {} -- 3 filas de 5 al fondo
+for row = 0, 2 do
+	for col = 0, 4 do
+		table.insert(PEDESTAL_SPOTS, Vector3.new(-24 + col * 12, 0, 8 + row * 10))
+	end
+end
+MapBuilder.IncubatorSpots = INCUBATOR_SPOTS
+MapBuilder.PedestalSpots = PEDESTAL_SPOTS
 
-export type Built = { plots: { Model } }
+local function buildPlot(index: number, cf: CFrame): Model
+	-- cf mira hacia el pasillo: -Z local = entrada
+	local m = Instance.new("Model")
+	m.Name = "Plot" .. index
+	local floor = block(m, "Floor", Vector3.new(PLOT_W, 1, PLOT_D), cf * CFrame.new(0, 0.5, 0), P.grass)
+	m.PrimaryPart = floor
+	-- Camino de la entrada
+	block(m, "Path", Vector3.new(8, 1.2, PLOT_D - 4), cf * CFrame.new(0, 0.6, 0), P.stoneLight)
 
-function MapBuilder.build(): Built
-	local old = workspace:FindFirstChild("Baseplate")
+	-- Muros bajos (fondo y lados) con pilares en las esquinas
+	local wallH = 5
+	block(m, "WallBack", Vector3.new(PLOT_W, wallH, 2), cf * CFrame.new(0, wallH / 2 + 1, PLOT_D / 2 - 1), P.stone)
+	block(m, "WallL", Vector3.new(2, wallH, PLOT_D), cf * CFrame.new(-PLOT_W / 2 + 1, wallH / 2 + 1, 0), P.stone)
+	block(m, "WallR", Vector3.new(2, wallH, PLOT_D), cf * CFrame.new(PLOT_W / 2 - 1, wallH / 2 + 1, 0), P.stone)
+	for _, x in { -PLOT_W / 2 + 1, PLOT_W / 2 - 1 } do
+		for _, z in { -PLOT_D / 2 + 1, PLOT_D / 2 - 1 } do
+			block(m, "Corner", Vector3.new(3.4, wallH + 3, 3.4), cf * CFrame.new(x, (wallH + 3) / 2 + 1, z), P.stoneDark)
+		end
+	end
+	-- Arco de entrada con cartel del dueño
+	for _, x in { -9, 9 } do
+		block(m, "GatePost", Vector3.new(2.4, 16, 2.4), cf * CFrame.new(x, 9, -PLOT_D / 2 + 1), P.woodDark)
+	end
+	block(m, "GateBeam", Vector3.new(22, 2, 3), cf * CFrame.new(0, 17.5, -PLOT_D / 2 + 1), P.roof)
+	local sign = block(m, "Sign", Vector3.new(16, 4.4, 0.8), cf * CFrame.new(0, 14, -PLOT_D / 2 + 0.2), hex("fff6d0"))
+	local sg = Instance.new("SurfaceGui")
+	sg.Name = "OwnerGui"
+	sg.Face = Enum.NormalId.Front
+	sg.CanvasSize = Vector2.new(400, 110)
+	sg.Parent = sign
+	local owner = Instance.new("TextLabel")
+	owner.Name = "Owner"
+	owner.Size = UDim2.fromScale(1, 1)
+	owner.BackgroundTransparency = 1
+	owner.Text = "Recinto libre"
+	owner.TextScaled = true
+	owner.FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+	owner.TextColor3 = hex("8a00f0")
+	owner.Parent = sg
+
+	-- Incubadoras (se encienden según las que tengas)
+	local incs = Instance.new("Folder")
+	incs.Name = "Incubators"
+	incs.Parent = m
+	for i, spot in INCUBATOR_SPOTS do
+		local base = cf * CFrame.new(spot)
+		local inc = Instance.new("Model")
+		inc.Name = "Inc" .. i
+		local pad = block(inc, "Pad", Vector3.new(1, 8, 8), base * CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0, math.rad(90)), P.stoneDark, { shape = Enum.PartType.Cylinder })
+		block(inc, "Ring", Vector3.new(0.4, 7, 7), base * CFrame.new(0, 2.1, 0) * CFrame.Angles(0, 0, math.rad(90)), P.stoneDark, { neon = true, noCollide = true, shape = Enum.PartType.Cylinder })
+		for k = 0, 3 do
+			local a = k * math.pi / 2 + math.pi / 4
+			block(inc, "Claw", Vector3.new(1, 3.6, 1), base * CFrame.new(math.cos(a) * 3, 3.4, math.sin(a) * 3) * CFrame.Angles(math.sin(a) * 0.35, 0, -math.cos(a) * 0.35), P.wood)
+		end
+		inc.PrimaryPart = pad
+		inc:SetAttribute("Index", i)
+		inc.Parent = incs
+	end
+
+	-- Pedestales (se rellenan con tus mejores criaturas)
+	local display = Instance.new("Folder")
+	display.Name = "Display"
+	display.Parent = m
+
+	-- Decoración: un árbol en cada esquina del fondo
+	tree(m, cf * CFrame.new(-PLOT_W / 2 + 7, 1, PLOT_D / 2 - 7), 0.7)
+	tree(m, cf * CFrame.new(PLOT_W / 2 - 7, 1, PLOT_D / 2 - 7), 0.7)
+
+	-- Punto de aparición: en la entrada, mirando al pasillo (al portal)
+	local spawn = block(m, "SpawnPoint", Vector3.new(4, 1, 4), cf * CFrame.new(0, 1.5, -PLOT_D / 2 + 6), P.gold, { noCollide = true, transparency = 1 })
+	spawn.CanQuery = false
+	spawn.CanTouch = false
+
+	m:SetAttribute("Index", index)
+	return m
+end
+
+function MapBuilder.build(): { plots: { Model }, portal: Model, library: Model }
+	local old = workspace:FindFirstChild("Map")
 	if old then
 		old:Destroy()
 	end
-	for _, s in workspace:GetChildren() do
-		if s:IsA("SpawnLocation") then
-			s:Destroy()
-		end
-	end
-
 	map = Instance.new("Folder")
 	map.Name = "Map"
 	map.Parent = workspace
 
 	buildGround()
-	local plots = buildPlots()
+	local portal = buildPortal()
+	local library = buildLibrary()
 
-	-- Spawn por defecto (el servidor mueve a cada jugador a su torre)
+	local plotsFolder = Instance.new("Folder")
+	plotsFolder.Name = "Plots"
+	plotsFolder.Parent = map
+	local plots = {}
+	local i = 0
+	for _, side in { -1, 1 } do
+		for _, z in PLOT_Z do
+			i += 1
+			local center = Vector3.new(side * (CORRIDOR_W / 2 + PLOT_D / 2), 0, z)
+			local cf = CFrame.lookAt(center, Vector3.new(0, 0, z)) -- LookVector hacia el pasillo
+			-- lookAt mira hacia -Z local, que es la entrada
+			local plot = buildPlot(i, cf)
+			plot.Parent = plotsFolder
+			table.insert(plots, plot)
+		end
+	end
+
+	-- Spawn neutro en la entrada sur (el jugador se lleva luego a su recinto)
 	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "Spawn"
 	spawn.Anchored = true
-	spawn.Size = Vector3.new(8, 1, 8)
-	spawn.Position = Vector3.new(0, 0.5, PLOT_D / 2 + 4)
+	spawn.Size = Vector3.new(12, 1, 12)
+	spawn.CFrame = CFrame.new(0, 1.5, LENGTH / 2 - 20)
 	spawn.Transparency = 1
 	spawn.CanCollide = false
 	spawn.Neutral = true
 	spawn.Duration = 0
 	spawn.Parent = map
 
-	setupLighting()
-	return { plots = plots }
+	-- Iluminación: atardecer mágico
+	Lighting.ClockTime = 17.2
+	Lighting.Brightness = 2.2
+	Lighting.Ambient = hex("5a4a7a")
+	Lighting.OutdoorAmbient = hex("8a7ab0")
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.3
+	if not Lighting:FindFirstChildOfClass("Atmosphere") then
+		local a = Instance.new("Atmosphere")
+		a.Density = 0.32
+		a.Color = hex("c8a8ff")
+		a.Decay = hex("6a4ab0")
+		a.Glare = 0.3
+		a.Haze = 1.4
+		a.Parent = Lighting
+	end
+	if not Lighting:FindFirstChild("MagicBloom") then
+		local b = Instance.new("BloomEffect")
+		b.Name = "MagicBloom"
+		b.Intensity = 0.6
+		b.Size = 28
+		b.Threshold = 1.6
+		b.Parent = Lighting
+	end
+
+	return { plots = plots, portal = portal, library = library }
 end
 
 return MapBuilder

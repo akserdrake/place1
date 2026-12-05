@@ -8,13 +8,14 @@ local Remotes = {}
 
 local EVENTS = {
 	"State", -- S->C: datos del jugador (snapshot)
-	"Reveal", -- S->C: revelar una criatura conseguida
 	"Announce", -- S->Todos: anuncio de mítica/secreta
+	"Channel", -- C->S: canalizar maná mientras lees
 }
 
 local FUNCTIONS = {
-	"Conjure", -- tirada: viaje por los portales
-	"Spin", -- tirar la ruleta
+	"Conjure", -- tirada: viaje por los portales, da un huevo
+	"Read", -- empezar/dejar de leer el Grimorio
+	"Hatch", -- abrir un huevo listo
 	"Sell", -- vender una criatura
 	"Buy", -- comprar mejora
 }

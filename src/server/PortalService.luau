@@ -1,7 +1,7 @@
 --!strict
--- Conjurar: la tirada principal. Cuesta 1 de maná y viaja por los portales:
--- en cada portal la suerte decide si pasas al mundo siguiente. La criatura sale
--- del mundo donde te quedas. Toda la aleatoriedad ocurre aquí, en el servidor.
+-- Conjurar en el portal comunitario. Tu MANÁ (fuerza) y tu suerte deciden hasta qué mundo
+-- llegas; de ese mundo sale un HUEVO que va a una de tus incubadoras. La criatura se decide
+-- aquí (servidor) pero no se revela hasta que el huevo eclosiona.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,38 +9,29 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local Luck = require(script.Parent.Luck)
+local MapBuilder = require(script.Parent.MapBuilder)
 
 local PortalService = {}
 
--- Tiempo mínimo entre tiradas (lo que tarda el viaje en el cliente)
-local BASE_COOLDOWN = 1.2
-local PER_WORLD = 0.45
+local PORTAL_RANGE = 40
+local onEggAdded: ((Player) -> ())? = nil
 
-local function updateStreak(player: Player)
-	local s = DataService.session(player)
-	local now = os.clock()
-	if s.lastRoll and now - s.lastRoll <= Config.Streak.timeout then
-		s.rollCount = (s.rollCount or 0) + 1
-	else
-		s.rollCount = 1
-	end
-	s.lastRoll = now
-	local maxLevel = #Config.Streak.multipliers - 1
-	s.streak = math.min(maxLevel, (s.rollCount - 1) // Config.Streak.rollsPerLevel)
-	s.streakExpires = workspace:GetServerTimeNow() + Config.Streak.timeout
-end
-
--- Devuelve hasta qué mundo llega una tirada con la suerte dada
-function PortalService.rollDepth(luck: number): number
+function PortalService.rollDepth(mana: number, luck: number): number
 	local depth = 1
 	for i = 2, #Config.Worlds do
-		if Luck.chance(Config.passChance(i, luck)) then
+		if Luck.chance(Config.passChance(i, mana, luck)) then
 			depth = i
 		else
 			break
 		end
 	end
 	return depth
+end
+
+local function nearPortal(player: Player): boolean
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return root ~= nil and (root.Position - MapBuilder.PortalPosition).Magnitude <= PORTAL_RANGE
 end
 
 local function onConjure(player: Player)
@@ -53,41 +44,44 @@ local function onConjure(player: Player)
 	if s.nextRollAt and now < s.nextRollAt then
 		return { ok = false, busy = true }
 	end
-	if data.mana < 1 then
-		return { ok = false, msg = "¡Sin maná! Espera a que se cargue" }
+	if not nearPortal(player) then
+		return { ok = false, msg = "Acércate al PORTAL para conjurar" }
 	end
-	data.mana -= 1
+	if #data.eggs >= Config.incubatorSlots(data.upgrades.incubator) then
+		return { ok = false, msg = "¡Incubadoras llenas! Abre tus huevos o compra otra incubadora" }
+	end
 
-	updateStreak(player)
-	local luck = Config.wandLuck(data.upgrades.wand) * DataService.multiplier(player)
-	local depth = PortalService.rollDepth(luck)
+	local luck = Config.wandLuck(data.upgrades.wand)
+	local depth = PortalService.rollDepth(data.mana, luck)
 	local id = Luck.creatureFromWorld(depth, luck)
-	local shiny = Luck.shiny(luck)
-	local isNew = not data.discovered[id]
-	local entry = DataService.addCreature(player, id, shiny)
-
+	local egg = {
+		uid = DataService.newUid(data),
+		world = depth,
+		readyAt = os.time() + Config.hatchTime(depth, data.upgrades.warmth),
+		id = id,
+		shiny = Luck.shiny(luck),
+	}
+	table.insert(data.eggs, egg)
+	data.totalConjured += 1
 	local record = depth > data.bestWorld
 	if record then
 		data.bestWorld = depth
 	end
-	s.nextRollAt = now + BASE_COOLDOWN + (depth - 1) * PER_WORLD
-
-	if Config.Rarities[Config.Creatures[id].rarity].order >= 5 then
-		-- Se anuncia cuando el viaje ya ha terminado en el cliente
-		task.delay(BASE_COOLDOWN + depth * PER_WORLD, function()
-			Remotes.event("Announce"):FireAllClients({ player = player.DisplayName, id = id, shiny = shiny })
-		end)
-	end
+	s.nextRollAt = now + Config.ConjureCooldown + (depth - 1) * 0.45
 	DataService.push(player)
-	return {
-		ok = true,
-		depth = depth,
-		id = id,
-		shiny = shiny,
-		stored = entry ~= nil,
-		record = record,
-		new = isNew,
-	}
+	if onEggAdded then
+		onEggAdded(player)
+	end
+	-- probabilidades de cada portal para mostrarlas en el viaje
+	local chances = {}
+	for i = 2, #Config.Worlds do
+		chances[i] = Config.passChance(i, data.mana, luck)
+	end
+	return { ok = true, depth = depth, record = record, chances = chances }
+end
+
+function PortalService.setEggCallback(fn: (Player) -> ())
+	onEggAdded = fn
 end
 
 function PortalService.init()

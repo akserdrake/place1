@@ -10,6 +10,7 @@ local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
+local EggModel = require(ReplicatedStorage.Shared.EggModel)
 
 local Reveal = {}
 
@@ -86,7 +87,7 @@ local function viewport(id: string, shiny: boolean, parent: Instance, size: UDim
 	local conn = RunService.RenderStepped:Connect(function()
 		local t = os.clock()
 		model:PivotTo(CFrame.Angles(0, t * 1.4, 0) * CFrame.new(0, math.sin(t * 2) * 0.15, 0))
-		cam.CFrame = CFrame.lookAt(Vector3.new(0, ext.Y * 0.25, -dist), Vector3.zero)
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, ext.Y * 0.6, -dist), Vector3.new(0, ext.Y * 0.45, 0))
 	end)
 	return vf, function()
 		conn:Disconnect()
@@ -442,7 +443,7 @@ end
 
 -- Huevo que tiembla y se agrieta; el color de las grietas anticipa la rareza.
 -- onDone se llama cuando termina la animación del huevo.
-function Reveal.egg(id: string, shiny: boolean)
+function Reveal.egg(id: string, shiny: boolean, world: number?)
 	table.insert(queue, function()
 		local rarity = rarityOf(id)
 		local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 10 }, gui)
@@ -453,43 +454,35 @@ function Reveal.egg(id: string, shiny: boolean)
 			BorderSizePixel = 0,
 		}, layer)
 		tween(dim, 0.3, { BackgroundTransparency = 0.35 })
-		local egg = new("Frame", {
-			Size = UDim2.fromOffset(170, 220),
+		-- Rayos del color de la rareza: anticipan lo que va a salir
+		local rayFrame = rays(layer, rarity.color, 12)
+		rayFrame.Position = UDim2.fromScale(0.5, 0.48)
+		local vf = new("ViewportFrame", {
+			Size = UDim2.fromOffset(360, 360),
 			Position = UDim2.fromScale(0.5, 0.48),
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			BackgroundColor3 = Color3.fromRGB(250, 240, 220),
+			BackgroundTransparency = 1,
+			Ambient = Color3.fromRGB(210, 210, 220),
+			LightColor = Color3.new(1, 1, 1),
+			LightDirection = Vector3.new(-1, -1, -1),
+			ZIndex = 12,
 		}, layer)
-		corner(egg)
-		new("UIGradient", {
-			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(220, 200, 170)),
-			Rotation = 90,
-		}, egg)
-		local glow = new("UIStroke", { Color = rarity.color, Thickness = 0, Transparency = 0.2 }, egg)
-
-		-- Grietas
-		local cracks = {}
-		for i = 1, 6 do
-			local c = new("Frame", {
-				Size = UDim2.fromOffset(4, math.random(30, 60)),
-				Position = UDim2.fromScale(0.3 + math.random() * 0.4, 0.25 + math.random() * 0.5),
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Rotation = math.random(-60, 60),
-				BackgroundColor3 = rarity.color,
-				BorderSizePixel = 0,
-				Visible = false,
-			}, egg)
-			cracks[i] = c
-		end
+		local egg = EggModel.build(world or 1, 1)
+		egg.Parent = vf
+		local cam = new("Camera", { FieldOfView = 40 }, vf)
+		vf.CurrentCamera = cam
+		local h = egg:GetAttribute("Height") :: number
+		cam.CFrame = CFrame.lookAt(Vector3.new(0, h * 0.55, -h * 2.4), Vector3.new(0, h * 0.5, 0))
 
 		local duration = 2.4 + rarity.order * 0.25
 		local t0 = os.clock()
 		local nextCrack = 1
 		while os.clock() - t0 < duration do
 			local k = (os.clock() - t0) / duration
-			egg.Rotation = math.sin(os.clock() * (20 + k * 30)) * (4 + k * 14)
-			glow.Thickness = k * (4 + rarity.order * 2)
-			if k > nextCrack / 7 and cracks[nextCrack] then
-				cracks[nextCrack].Visible = true
+			local wob = math.sin(os.clock() * (20 + k * 30)) * math.rad(4 + k * 16)
+			egg:PivotTo(CFrame.Angles(0, os.clock() * 0.8, 0) * CFrame.Angles(0, 0, wob))
+			rayFrame.Size = UDim2.fromOffset(200 + k * 360, 200 + k * 360)
+			if k > nextCrack / 7 then
 				sound(0.8 + nextCrack * 0.1, 0.4)
 				nextCrack += 1
 			end
@@ -499,14 +492,16 @@ function Reveal.egg(id: string, shiny: boolean)
 			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = rarity.color:Lerp(Color3.new(1, 1, 1), 0.5),
 			BorderSizePixel = 0,
+			ZIndex = 20,
 		}, layer)
 		tween(flash, 0.5, { BackgroundTransparency = 1 })
-		egg:Destroy()
+		vf:Destroy()
+		rayFrame:Destroy()
 		tween(dim, 0.3, { BackgroundTransparency = 1 })
 		task.wait(0.35)
 		layer:Destroy()
 		if rarity.order <= 2 then
-			popup(id, shiny, "nest")
+			popup(id, shiny, "egg")
 		else
 			big(id, shiny)
 		end

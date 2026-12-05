@@ -10,49 +10,47 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 export type OwnedCreature = { uid: number, id: string, shiny: boolean }
+-- La criatura del huevo ya está decidida, pero el cliente no la ve hasta que eclosiona
+export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean }
 
 export type Data = {
 	coins: number,
+	mana: number,
 	creatures: { OwnedCreature },
+	eggs: { Egg },
 	nextUid: number,
 	upgrades: { [string]: number },
-	rouletteCharge: number,
-	spins: number,
 	discovered: { [string]: boolean },
-	totalCaught: number,
-	mana: number,
-	manaCharge: number,
+	totalHatched: number,
+	totalConjured: number,
 	bestWorld: number,
 }
 
 local DataService = {}
 
-local STORE_NAME = "PortalesData_v1"
+local STORE_NAME = "PortalesData_v2"
 local AUTOSAVE = 120
 
 local store: DataStore? = nil
 local storeOk = false
 local profiles: { [Player]: Data } = {}
--- Estado de sesión que no se guarda (racha, cooldown de tirada, etc.)
 local session: { [Player]: { [string]: any } } = {}
 
 local function defaultData(): Data
 	return {
 		coins = 0,
+		mana = 0,
 		creatures = {},
+		eggs = {},
 		nextUid = 1,
-		upgrades = { wand = 0, mana = 0, sanctuary = 0 },
-		rouletteCharge = 0,
-		spins = 1, -- primera tirada de ruleta gratis
+		upgrades = { wand = 0, book = 0, incubator = 0, warmth = 0, pedestal = 0 },
 		discovered = {},
-		totalCaught = 0,
-		mana = Config.Mana.start,
-		manaCharge = 0,
+		totalHatched = 0,
+		totalConjured = 0,
 		bestWorld = 0,
 	}
 end
 
--- Rellena campos que falten en datos antiguos
 local function reconcile(data: any): Data
 	local template = defaultData()
 	for k, v in template :: any do
@@ -111,72 +109,57 @@ function DataService.session(player: Player): { [string]: any }
 	return s
 end
 
--- Ingresos por segundo (los N mejores ocupan el santuario), sin multiplicador
-function DataService.baseIncome(data: Data): number
-	local incomes = {}
-	for _, c in data.creatures do
-		table.insert(incomes, Config.creatureIncome(c.id, c.shiny))
-	end
-	table.sort(incomes, function(a, b)
-		return a > b
+-- Las mejores criaturas ocupan los pedestales y generan dinero
+function DataService.displayed(data: Data): { OwnedCreature }
+	local sorted = table.clone(data.creatures)
+	table.sort(sorted, function(a, b)
+		return Config.creatureIncome(a.id, a.shiny) > Config.creatureIncome(b.id, b.shiny)
 	end)
-	local slots = Config.Sanctuary.baseSlots + data.upgrades.sanctuary * Config.Sanctuary.perLevel
+	local n = math.min(#sorted, Config.pedestalSlots(data.upgrades.pedestal))
+	return table.move(sorted, 1, n, 1, {})
+end
+
+function DataService.income(data: Data): number
 	local total = 0
-	for i = 1, math.min(slots, #incomes) do
-		total += incomes[i]
+	for _, c in DataService.displayed(data) do
+		total += Config.creatureIncome(c.id, c.shiny)
 	end
 	return total
 end
 
-function DataService.multiplier(player: Player): number
-	local s = DataService.session(player)
-	return Config.streakMultiplier(s.streak or 0)
-end
-
--- Envía el snapshot al cliente
 function DataService.push(player: Player)
 	local data = profiles[player]
 	if not data then
 		return
 	end
-	local s = DataService.session(player)
+	local eggs = {}
+	for _, e in data.eggs do
+		table.insert(eggs, { uid = e.uid, world = e.world, readyAt = e.readyAt })
+	end
 	Remotes.event("State"):FireClient(player, {
 		coins = data.coins,
-		creatures = data.creatures,
-		upgrades = data.upgrades,
-		rouletteCharge = data.rouletteCharge,
-		spins = data.spins,
-		discovered = data.discovered,
-		income = DataService.baseIncome(data) * DataService.multiplier(player),
-		slots = Config.Sanctuary.baseSlots + data.upgrades.sanctuary * Config.Sanctuary.perLevel,
-		streak = s.streak or 0,
-		streakExpires = s.streakExpires,
 		mana = data.mana,
-		manaMax = Config.manaMax(data.upgrades.mana),
-		bestWorld = data.bestWorld,
-		totalCaught = data.totalCaught,
+		creatures = data.creatures,
+		eggs = eggs,
+		upgrades = data.upgrades,
+		discovered = data.discovered,
+		income = DataService.income(data),
+		incubators = Config.incubatorSlots(data.upgrades.incubator),
+		pedestals = Config.pedestalSlots(data.upgrades.pedestal),
+		manaRate = Config.manaRate(data.upgrades.book),
 		luck = Config.wandLuck(data.upgrades.wand),
-		serverTime = workspace:GetServerTimeNow(),
+		bestWorld = data.bestWorld,
+		totalHatched = data.totalHatched,
+		totalConjured = data.totalConjured,
 	})
+	player:SetAttribute("Coins", data.coins)
+	player:SetAttribute("Mana", data.mana)
 end
 
--- Añade una criatura; devuelve la entrada creada (o nil si inventario lleno)
-function DataService.addCreature(player: Player, id: string, shiny: boolean): OwnedCreature?
-	local data = profiles[player]
-	if not data then
-		return nil
-	end
-	if #data.creatures >= Config.Sanctuary.maxInventory then
-		-- Inventario lleno: se vende automáticamente
-		data.coins += Config.creatureIncome(id, shiny) * Config.SellSeconds
-		return nil
-	end
-	local entry = { uid = data.nextUid, id = id, shiny = shiny }
+function DataService.newUid(data: Data): number
+	local uid = data.nextUid
 	data.nextUid += 1
-	table.insert(data.creatures, entry)
-	data.discovered[id] = true
-	data.totalCaught += 1
-	return entry
+	return uid
 end
 
 function DataService.findCreature(data: Data, uid: number): (OwnedCreature?, number?)
@@ -194,7 +177,6 @@ function DataService.init()
 	end)
 	if ok then
 		store = result
-		-- Prueba de acceso (falla en Studio sin "Enable Studio Access to API Services")
 		local probeOk, probeErr = pcall(function()
 			return (store :: DataStore):GetAsync("__probe")
 		end)

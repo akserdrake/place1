@@ -1,10 +1,9 @@
 --!strict
--- Botón CONJURAR y el viaje por los portales (cinemática local).
--- El servidor decide hasta qué mundo llegas; aquí solo se enseña:
--- la cámara entra en el portal de tu torre, cruza un portal por mundo
--- y, en el portal que no se abre, se queda y aparece la criatura.
+-- El viaje por los portales (cinemática local) al conjurar en el portal comunitario.
+-- El servidor decide hasta qué mundo llegas (según tu maná y tu suerte); aquí solo se enseña:
+-- la cámara entra en el portal, cruza un portal por mundo y, en el que no se abre,
+-- aparece el HUEVO de ese mundo, que va a tu incubadora.
 
-local ContextActionService = game:GetService("ContextActionService")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,15 +12,13 @@ local TweenService = game:GetService("TweenService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
-local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
+local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local State = require(script.Parent.State)
-local Reveal = require(script.Parent.Reveal)
 
 local PortalController = {}
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
-local FONT = Enum.Font.FredokaOne
 
 local ORIGIN = Vector3.new(0, 3000, 0) -- el túnel está lejos del mapa
 local ZONE = 90 -- largo de cada mundo
@@ -29,8 +26,6 @@ local PORTAL_R = 12
 
 local busy = false
 local gui: ScreenGui
-local conjureButton: TextButton
-local manaLabel: TextLabel
 local onToast: ((string, Color3?) -> ())? = nil
 
 ----------------------------------------------------------------------
@@ -142,7 +137,7 @@ local function buildOverlay()
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundTransparency = 1,
 		TextScaled = true,
-		Font = FONT,
+		FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy),
 		TextColor3 = Color3.new(1, 1, 1),
 		TextStrokeTransparency = 0,
 		Text = "",
@@ -156,13 +151,27 @@ local function buildOverlay()
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		BackgroundTransparency = 1,
 		TextScaled = true,
-		Font = FONT,
+		FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy),
 		TextColor3 = Color3.fromRGB(255, 220, 60),
 		TextStrokeTransparency = 0,
 		Text = "🏁 ¡NUEVO RÉCORD!",
 		Visible = false,
 		ZIndex = 40,
 	}, gui)
+	chanceLabel = new("TextLabel", {
+		Size = UDim2.new(0.8, 0, 0, 34),
+		Position = UDim2.fromScale(0.5, 0.78),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		TextScaled = true,
+		FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy),
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "",
+		Visible = false,
+		ZIndex = 40,
+	}, gui)
+	new("UIStroke", { Thickness = 3.7, LineJoinMode = Enum.LineJoinMode.Bevel }, chanceLabel)
+	new("UISizeConstraint", { MaxSize = Vector2.new(900, 34) }, chanceLabel)
 	-- Barra de mundos: un punto por mundo, se iluminan al pasar
 	progress = new("Frame", {
 		Size = UDim2.fromOffset(#Config.Worlds * 44, 40),
@@ -183,7 +192,7 @@ local function buildOverlay()
 			BackgroundTransparency = 1,
 			Text = tostring(i),
 			TextScaled = true,
-			Font = FONT,
+			FontFace = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy),
 			TextColor3 = Color3.new(1, 1, 1),
 			ZIndex = 41,
 		}, d)
@@ -252,6 +261,8 @@ local function tint(color: Color3?)
 	end
 end
 
+local chanceLabel: TextLabel
+
 local function playJourney(result: { [string]: any })
 	local depth = result.depth :: number
 	local folder = new("Folder", { Name = "PortalJourney" }, workspace)
@@ -274,12 +285,13 @@ local function playJourney(result: { [string]: any })
 
 	-- 1) La cámara entra en el portal de tu torre
 	camera.CameraType = Enum.CameraType.Scriptable
-	local plot = workspace:FindFirstChild("Map") and (workspace :: any).Map.Plots:FindFirstChild("Plot" .. tostring(player:GetAttribute("PlotIndex")))
-	local home = plot and plot:FindFirstChild("Portal") and (plot.Portal :: Model).PrimaryPart
+	local portal = workspace:FindFirstChild("Map") and (workspace :: any).Map:FindFirstChild("Portal")
+	local home = portal and (portal :: Model).PrimaryPart
 	if home then
-		-- El portal de la torre mira hacia +Z (hacia la entrada)
+		-- Entra por el lado del portal en el que estás
 		local p = (home :: BasePart).Position
-		moveCamera(CFrame.lookAt(p + Vector3.new(0, 0, 4), p - Vector3.new(0, 0, 10)), 0.55, Enum.EasingStyle.Quad)
+		local side = if camera.CFrame.Position.Z >= p.Z then 1 else -1
+		moveCamera(CFrame.lookAt(p + Vector3.new(0, 0, 4 * side), p - Vector3.new(0, 0, 10 * side)), 0.55, Enum.EasingStyle.Quad)
 	end
 	doFlash(0.5)
 	camera.FieldOfView = 80
@@ -313,6 +325,11 @@ local function playJourney(result: { [string]: any })
 			local k = math.max(0, 1 - t / 0.5)
 			camera.CFrame = base * CFrame.new(math.sin(t * 60) * 0.4 * k, math.cos(t * 55) * 0.4 * k, 0)
 		end)
+		local ch = result.chances and result.chances[depth + 1]
+		if ch then
+			chanceLabel.Text = string.format("Se cerró · tenías un %d %% · ¡más MANÁ = más fuerza!", math.floor(ch * 100 + 0.5))
+			chanceLabel.Visible = true
+		end
 		tween(nextPortal.membrane, 0.45, { Size = Vector3.new(0.4, 0.5, 0.5), Transparency = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 		task.wait(0.5)
 		conn:Disconnect()
@@ -324,28 +341,30 @@ local function playJourney(result: { [string]: any })
 		recordTitle.Visible = true
 	end
 
-	-- 4) La criatura aparece en la isla del mundo
+	-- 4) El huevo de ese mundo aparece en la isla
 	local island = folder:FindFirstChild("Island" .. depth) :: BasePart?
-	local model = CreatureModel.build(result.id, result.shiny, 1.8)
+	local model = EggModel.build(depth, 1.6)
 	local spin = 0
-	local spot = if island then island.Position + Vector3.new(0, 6, 0) else camera.CFrame.Position + camera.CFrame.LookVector * 20
+	local spot = if island then island.Position + Vector3.new(0, 2, 0) else camera.CFrame.Position + camera.CFrame.LookVector * 20
 	model:PivotTo(CFrame.new(spot - Vector3.new(0, 8, 0)))
 	model.Parent = folder
-	camera.CFrame = CFrame.lookAt(spot + Vector3.new(0, 4, 22), spot)
+	local h = model:GetAttribute("Height") :: number
+	camera.CFrame = CFrame.lookAt(spot + Vector3.new(0, h * 0.8 + 2, 20), spot + Vector3.new(0, h * 0.5, 0))
 	local riseStart = os.clock()
 	local spinConn = RunService.RenderStepped:Connect(function(dt)
-		spin += dt * 1.2
+		spin += dt * 1.6
 		local up = math.min(1, (os.clock() - riseStart) / 0.6)
 		local y = -8 * (1 - up) ^ 3 + math.sin(os.clock() * 2) * 0.4
-		model:PivotTo(CFrame.new(spot + Vector3.new(0, y, 0)) * CFrame.Angles(0, spin + math.pi, 0))
+		model:PivotTo(CFrame.new(spot + Vector3.new(0, y, 0)) * CFrame.Angles(0, spin, 0))
 	end)
 	doFlash(0.4)
-	task.wait(0.5)
-	Reveal.show(result.id, result.shiny, "portal")
-	task.wait(0.9)
-	while Reveal.isBusy() do
-		task.wait(0.1)
-	end
+	local w = Config.Worlds[depth]
+	worldTitle.Text = "¡HUEVO DEL " .. w.name:upper() .. "!"
+	worldTitle.TextColor3 = w.color:Lerp(Color3.new(1, 1, 1), 0.35)
+	worldTitle.Visible = true
+	chanceLabel.Text = "Va a tu incubadora · eclosiona en " .. Config.formatTime(Config.hatchTime(depth, (State.data and State.data.upgrades.warmth) or 0))
+	chanceLabel.Visible = true
+	task.wait(2.2)
 
 	-- 5) Vuelta a la torre
 	spinConn:Disconnect()
@@ -354,11 +373,10 @@ local function playJourney(result: { [string]: any })
 	folder:Destroy()
 	progress.Visible = false
 	recordTitle.Visible = false
+	worldTitle.Visible = false
+	chanceLabel.Visible = false
 	camera.FieldOfView = oldFov
 	camera.CameraType = if oldType == Enum.CameraType.Scriptable then Enum.CameraType.Custom else oldType
-	if result.stored == false and onToast then
-		onToast("Inventario lleno: vendida automáticamente", Color3.fromRGB(255, 200, 120))
-	end
 end
 
 local function conjure()
@@ -384,57 +402,6 @@ local function conjure()
 	busy = false
 end
 
-----------------------------------------------------------------------
--- Botón
-----------------------------------------------------------------------
-local function buildButton()
-	conjureButton = new("TextButton", {
-		Size = UDim2.fromOffset(260, 86),
-		Position = UDim2.new(0.5, 0, 1, -150),
-		AnchorPoint = Vector2.new(0.5, 1),
-		BackgroundColor3 = Color3.fromRGB(150, 60, 255),
-		Text = "🔮 CONJURAR",
-		TextColor3 = Color3.new(1, 1, 1),
-		TextScaled = true,
-		Font = FONT,
-		AutoButtonColor = true,
-		ZIndex = 20,
-	}, gui)
-	new("UICorner", { CornerRadius = UDim.new(0, 20) }, conjureButton)
-	new("UIStroke", { Thickness = 4, Color = Color3.new(0, 0, 0), ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, conjureButton)
-	new("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 26), PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, conjureButton)
-	new("UIGradient", { Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(190, 160, 255)), Rotation = 90 }, conjureButton)
-	manaLabel = new("TextLabel", {
-		Size = UDim2.new(1, 0, 0, 22),
-		Position = UDim2.new(0, 0, 1, 2),
-		BackgroundTransparency = 1,
-		Text = "",
-		TextScaled = true,
-		Font = FONT,
-		TextColor3 = Color3.fromRGB(220, 240, 255),
-		ZIndex = 21,
-	}, conjureButton)
-	local scale = new("UIScale", {}, conjureButton)
-	conjureButton.MouseButton1Click:Connect(function()
-		scale.Scale = 0.9
-		tween(scale, 0.2, { Scale = 1 }, Enum.EasingStyle.Back)
-		task.spawn(conjure)
-	end)
-	ContextActionService:BindAction("Conjurar", function(_, state)
-		if state == Enum.UserInputState.Begin then
-			task.spawn(conjure)
-		end
-		return Enum.ContextActionResult.Sink
-	end, false, Enum.KeyCode.E, Enum.KeyCode.ButtonA)
-
-	RunService.Heartbeat:Connect(function()
-		local mana = (player:GetAttribute("Mana") :: number?) or (State.data and State.data.mana) or 0
-		manaLabel.Text = string.format("Coste: 1 🔮 · Tienes %d", mana)
-		conjureButton.Visible = not busy
-		conjureButton.BackgroundColor3 = if mana >= 1 then Color3.fromRGB(150, 60, 255) else Color3.fromRGB(90, 80, 110)
-	end)
-end
-
 PortalController.conjure = conjure
 
 function PortalController.isBusy(): boolean
@@ -454,7 +421,6 @@ function PortalController.init()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, player:WaitForChild("PlayerGui"))
 	buildOverlay()
-	buildButton()
 end
 
 return PortalController
