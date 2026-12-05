@@ -335,19 +335,92 @@ local function buildPlot(index: number, cf: CFrame): Model
 	m.Name = "Plot" .. index
 	local floor = block(m, "Floor", Vector3.new(PLOT_W, 1, PLOT_D), cf * CFrame.new(0, 0.5, 0), P.grass)
 	m.PrimaryPart = floor
+	-- Hierba a cuadros (dos tonos), como un prado cuidado
+	local TX, TZ = 4, 5
+	for ix = 0, TX - 1 do
+		for iz = 0, TZ - 1 do
+			if (ix + iz) % 2 == 0 then
+				local tw, td = PLOT_W / TX, PLOT_D / TZ
+				local t = block(m, "Tile", Vector3.new(tw, 0.1, td), cf * CFrame.new(-PLOT_W / 2 + tw * (ix + 0.5), 1.02, -PLOT_D / 2 + td * (iz + 0.5)), P.grassDark)
+				t.CanCollide = false
+				t.CanQuery = false
+			end
+		end
+	end
 	-- Camino de la entrada
 	block(m, "Path", Vector3.new(8, 1.2, PLOT_D - 4), cf * CFrame.new(0, 0.6, 0), P.stoneLight)
 
-	-- Muros bajos (fondo y lados) con pilares en las esquinas
-	local wallH = 5
-	block(m, "WallBack", Vector3.new(PLOT_W, wallH, 2), cf * CFrame.new(0, wallH / 2 + 1, PLOT_D / 2 - 1), P.stone)
-	block(m, "WallL", Vector3.new(2, wallH, PLOT_D), cf * CFrame.new(-PLOT_W / 2 + 1, wallH / 2 + 1, 0), P.stone)
-	block(m, "WallR", Vector3.new(2, wallH, PLOT_D), cf * CFrame.new(PLOT_W / 2 - 1, wallH / 2 + 1, 0), P.stone)
-	for _, x in { -PLOT_W / 2 + 1, PLOT_W / 2 - 1 } do
-		for _, z in { -PLOT_D / 2 + 1, PLOT_D / 2 - 1 } do
-			block(m, "Corner", Vector3.new(3.4, wallH + 3, 3.4), cf * CFrame.new(x, (wallH + 3) / 2 + 1, z), P.stoneDark)
+	-- Valla de madera: postes cada ~6 studs y dos travesaños; postes gordos con remate en las esquinas
+	local function fence(a: Vector3, b: Vector3)
+		local len = (b - a).Magnitude
+		local n = math.max(1, math.floor(len / 6))
+		local dir = (b - a).Unit
+		for k = 0, n do
+			local pt = a + dir * (len * k / n)
+			local corner = k == 0 or k == n
+			local ph = if corner then 6.4 else 5
+			local w = if corner then 1.8 else 1.1
+			block(m, "Post", Vector3.new(w, ph, w), cf * CFrame.new(pt + Vector3.new(0, 1 + ph / 2, 0)), P.woodDark)
+			if corner then
+				block(m, "PostCap", Vector3.new(w + 0.6, 0.6, w + 0.6), cf * CFrame.new(pt + Vector3.new(0, 1 + ph + 0.3, 0)), P.wood)
+			end
+		end
+		local mid = (a + b) / 2
+		for _, y in { 2.6, 4.6 } do
+			block(m, "Rail", Vector3.new(0.6, 0.8, len), cf * CFrame.lookAt(mid + Vector3.new(0, y, 0), b + Vector3.new(0, y, 0)), P.wood)
 		end
 	end
+	local hx, hz = PLOT_W / 2 - 1, PLOT_D / 2 - 1
+	fence(Vector3.new(-hx, 0, hz), Vector3.new(hx, 0, hz))
+	fence(Vector3.new(-hx, 0, -hz), Vector3.new(-hx, 0, hz))
+	fence(Vector3.new(hx, 0, -hz), Vector3.new(hx, 0, hz))
+	fence(Vector3.new(-hx, 0, -hz), Vector3.new(-10.5, 0, -hz))
+	fence(Vector3.new(10.5, 0, -hz), Vector3.new(hx, 0, -hz))
+
+	-- Plataforma de COBRO: el dinero de tus criaturas se acumula aquí; písala para cobrar
+	local padCf = cf * CFrame.new(20, 1, -26)
+	local collect = block(m, "CollectPad", Vector3.new(0.8, 7, 7), padCf * CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(90)), P.gold, { shape = Enum.PartType.Cylinder })
+	collect.Material = Enum.Material.SmoothPlastic
+	block(m, "CollectRim", Vector3.new(0.6, 8.4, 8.4), padCf * CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, math.rad(90)), hex("b07800"), { shape = Enum.PartType.Cylinder })
+	for k = 0, 15 do
+		if k % 2 == 0 then
+			local a = k / 16 * math.pi * 2
+			local d = block(m, "Dash", Vector3.new(0.2, 0.3, 2), padCf * CFrame.new(math.cos(a) * 6.2, 0.1, math.sin(a) * 6.2) * CFrame.Angles(0, -a, 0), hex("ffffff"))
+			d.CanCollide = false
+		end
+	end
+	local cb = Instance.new("BillboardGui")
+	cb.Name = "CollectGui"
+	cb.Size = UDim2.fromOffset(220, 70)
+	cb.StudsOffsetWorldSpace = Vector3.new(0, 5.5, 0)
+	cb.MaxDistance = 90
+	cb.Adornee = collect
+	local amount = Instance.new("TextLabel")
+	amount.Name = "Amount"
+	amount.Size = UDim2.fromScale(1, 0.62)
+	amount.BackgroundTransparency = 1
+	amount.TextScaled = true
+	amount.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+	amount.TextColor3 = hex("ffe14a")
+	amount.Text = "$0"
+	local st = Instance.new("UIStroke")
+	st.Thickness = 3
+	st.Parent = amount
+	amount.Parent = cb
+	local hint = Instance.new("TextLabel")
+	hint.Name = "Hint"
+	hint.Size = UDim2.fromScale(1, 0.36)
+	hint.Position = UDim2.fromScale(0, 0.64)
+	hint.BackgroundTransparency = 1
+	hint.TextScaled = true
+	hint.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+	hint.TextColor3 = hex("ffffff")
+	hint.Text = "Písala para cobrar"
+	local st2 = Instance.new("UIStroke")
+	st2.Thickness = 2
+	st2.Parent = hint
+	hint.Parent = cb
+	cb.Parent = collect
 	-- Arco de entrada con cartel del dueño
 	for _, x in { -9, 9 } do
 		block(m, "GatePost", Vector3.new(2.4, 16, 2.4), cf * CFrame.new(x, 9, -PLOT_D / 2 + 1), P.woodDark)

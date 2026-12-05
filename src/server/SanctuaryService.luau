@@ -68,6 +68,11 @@ local function releasePlot(player: Player)
 		playerPlot[player] = nil
 		setOwnerLabel(plot, "Recinto libre");
 		(plot :: any).Display:ClearAllChildren()
+		local pad = plot:FindFirstChild("CollectPad")
+		local cg = pad and pad:FindFirstChild("CollectGui")
+		if cg then
+			((cg :: any).Amount :: TextLabel).Text = "$0"
+		end
 		for _, inc in (plot :: any).Incubators:GetChildren() do
 			local egg = inc:FindFirstChild("Egg")
 			if egg then
@@ -106,30 +111,51 @@ function SanctuaryService.refreshDisplay(player: Player)
 		local spot = MapBuilder.PedestalSpots[i]
 		local c = shown[i]
 		local base = floor.CFrame * CFrame.new(spot.X, 0.5, spot.Z)
-		local ped = Instance.new("Part")
-		ped.Name = "Pedestal" .. i
-		ped.Anchored = true
-		ped.Size = Vector3.new(7, 2, 7)
-		ped.CFrame = base * CFrame.new(0, 1, 0)
-		ped.Material = Enum.Material.SmoothPlastic
-		ped.TopSurface = Enum.SurfaceType.Smooth
-		ped.Color = if c then Config.Rarities[Config.Creatures[c.id].rarity].color else Color3.fromHex("a8a4c8")
-		ped.Parent = display
-		local rim = Instance.new("Part")
-		rim.Name = "Rim"
-		rim.Anchored = true
-		rim.CanCollide = false
-		rim.Size = Vector3.new(7.6, 0.6, 7.6)
-		rim.CFrame = base * CFrame.new(0, 0.3, 0)
-		rim.Color = Color3.fromHex("6e6a94")
-		rim.Material = Enum.Material.SmoothPlastic
-		rim.Parent = display
-		if c then
-			local model = CreatureModel.build(c.id, c.shiny, 0.8)
+		-- sitio en la hierba: un círculo fino (vacío = verde claro, ocupado = color de la rareza)
+		local rarity = if c then Config.Rarities[Config.Creatures[c.id].rarity] else nil
+		local spotPart = Instance.new("Part")
+		spotPart.Name = "Spot" .. i
+		spotPart.Anchored = true
+		spotPart.CanCollide = false
+		spotPart.Shape = Enum.PartType.Cylinder
+		spotPart.Size = Vector3.new(0.2, 7, 7)
+		spotPart.CFrame = base * CFrame.new(0, 0.55, 0) * CFrame.Angles(0, 0, math.rad(90))
+		spotPart.Material = if rarity then Enum.Material.Neon else Enum.Material.SmoothPlastic
+		spotPart.Color = if rarity then rarity.color else Color3.fromHex("9fd88a")
+		spotPart.Transparency = if rarity then 0.55 else 0.4
+		spotPart.Parent = display
+		if c and rarity then
+			local model = CreatureModel.build(c.id, c.shiny, 1.15)
 			-- miran hacia la entrada del recinto
-			model:PivotTo(base * CFrame.new(0, 2, 0))
+			model:PivotTo(base * CFrame.new(0, 0.5, 0))
 			model:SetAttribute("Display", true)
 			model.Parent = display
+			-- cartel flotante: nombre, rareza y dinero por segundo
+			local _, ext = model:GetBoundingBox()
+			local bb = Instance.new("BillboardGui")
+			bb.Size = UDim2.fromOffset(160, 58)
+			bb.StudsOffsetWorldSpace = Vector3.new(0, ext.Y + 0.5, 0)
+			bb.MaxDistance = 70
+			bb.Adornee = spotPart
+			local function line(name: string, text: string, color: Color3, y: number, h: number)
+				local l = Instance.new("TextLabel")
+				l.Name = name
+				l.Size = UDim2.fromScale(1, h)
+				l.Position = UDim2.fromScale(0, y)
+				l.BackgroundTransparency = 1
+				l.TextScaled = true
+				l.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+				l.TextColor3 = color
+				l.Text = text
+				local st = Instance.new("UIStroke")
+				st.Thickness = 2
+				st.Parent = l
+				l.Parent = bb
+			end
+			line("Name", (if c.shiny then "✨ " else "") .. Config.Creatures[c.id].name, Color3.new(1, 1, 1), 0, 0.4)
+			line("Rarity", rarity.name, rarity.color, 0.4, 0.28)
+			line("Income", "$" .. Config.formatNumber(Config.creatureIncome(c.id, c.shiny)) .. "/s", Color3.fromHex("8cff6a"), 0.68, 0.32)
+			bb.Parent = spotPart
 		end
 	end
 end
@@ -268,6 +294,34 @@ function SanctuaryService.init(builtPlots: { Model })
 	Remotes.func("Buy").OnServerInvoke = onBuy
 	Remotes.func("Sell").OnServerInvoke = onSell
 
+	-- Plataformas de cobro: el dueño las pisa y se lleva lo acumulado
+	local lastCollect: { [Player]: number } = {}
+	for _, plot in plots do
+		local pad = plot:FindFirstChild("CollectPad") :: BasePart?
+		if pad then
+			pad.Touched:Connect(function(hit)
+				local owner = owners[plot]
+				if not owner or not owner.Character or not hit:IsDescendantOf(owner.Character) then
+					return
+				end
+				local now = os.clock()
+				if lastCollect[owner] and now - lastCollect[owner] < 0.5 then
+					return
+				end
+				lastCollect[owner] = now
+				local data = DataService.get(owner)
+				if not data or (data.stored or 0) < 1 then
+					return
+				end
+				local amount = math.floor(data.stored)
+				data.coins += amount
+				data.stored -= amount
+				DataService.push(owner)
+				Remotes.event("Collected"):FireClient(owner, amount)
+			end)
+		end
+	end
+
 	-- Bucle de economía (1 s)
 	task.spawn(function()
 		while true do
@@ -276,9 +330,17 @@ function SanctuaryService.init(builtPlots: { Model })
 				local data = DataService.get(player)
 				if data then
 					local income = DataService.income(data)
-					data.coins += income
+					-- el dinero se acumula en la plataforma de cobro del recinto
+					data.stored = (data.stored or 0) + income
 					player:SetAttribute("Coins", data.coins)
 					player:SetAttribute("Income", income)
+					player:SetAttribute("Stored", data.stored)
+					local plot = playerPlot[player]
+					local pad = plot and plot:FindFirstChild("CollectPad")
+					local cg = pad and pad:FindFirstChild("CollectGui")
+					if cg then
+						((cg :: any).Amount :: TextLabel).Text = "$" .. Config.formatNumber(data.stored)
+					end
 					SanctuaryService.refreshDisplay(player)
 					SanctuaryService.refreshEggs(player)
 				end

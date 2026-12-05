@@ -200,6 +200,56 @@ local function viewport(parent: GuiObject, id: string, shiny: boolean, size: num
 end
 
 ----------------------------------------------------------------------
+-- Barra de abajo a la derecha: tus criaturas que trabajan en el recinto y lo que ganan
+----------------------------------------------------------------------
+local hotbarRoot: Frame
+local hotbarKey = ""
+local function rebuildHotbar()
+	local data = State.data
+	if not data then
+		return
+	end
+	local list = table.clone(data.creatures or {})
+	table.sort(list, function(a, b)
+		return Config.creatureIncome(a.id, a.shiny) > Config.creatureIncome(b.id, b.shiny)
+	end)
+	local n = math.min(#list, data.pedestals or 4, 8)
+	local parts = {}
+	for i = 1, n do
+		table.insert(parts, list[i].id .. (if list[i].shiny then "*" else ""))
+	end
+	local key = table.concat(parts, ",")
+	if key == hotbarKey then
+		return
+	end
+	hotbarKey = key
+	hotbarRoot:ClearAllChildren()
+	local fit = K.new("UIScale", { Name = "Fit" }, hotbarRoot)
+	local v = workspace.CurrentCamera.ViewportSize
+	fit.Scale = math.clamp(v.Y / 900, 0.6, 1)
+	local size, gap = 72, 8
+	hotbarRoot.Size = UDim2.fromOffset(math.max(1, n) * (size + gap), size + 12)
+	for i = 1, n do
+		local c = list[i]
+		local rarity = Config.Rarities[Config.Creatures[c.id].rarity]
+		local x = (i - 1) * (size + gap)
+		K.shadow(hotbarRoot, "S" .. i, x, 4, size, size, 14, 1)
+		local tile = K.rect(hotbarRoot, "T" .. i, x, 0, size, size, 14, 2, rarity.color)
+		K.ink(tile, 3)
+		viewport(tile, c.id, c.shiny, size - 6, size / 2, size / 2 - 4)
+		K.text(tile, "Income", "$" .. fmt(Config.creatureIncome(c.id, c.shiny)) .. "/s", size / 2, size - 9, 15, tile.ZIndex + 3)
+		if c.shiny then
+			K.text(tile, "Shiny", "✨", 12, 12, 16, tile.ZIndex + 3)
+		end
+	end
+end
+
+local function buildHotbar()
+	local gui = K.new("ScreenGui", { Name = "Hotbar", ResetOnSpawn = false, DisplayOrder = 7, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, playerGui)
+	hotbarRoot = K.new("Frame", { Name = "Root", BackgroundTransparency = 1, AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -16, 1, -16), Size = UDim2.fromOffset(10, 84) }, gui)
+end
+
+----------------------------------------------------------------------
 -- Ventanas (Tienda, Criaturas, Índice) con el marco del kit
 ----------------------------------------------------------------------
 local screens: { [string]: ScreenGui } = {}
@@ -436,7 +486,7 @@ local function update(dt: number)
 	local mana = (player:GetAttribute("Mana") :: number?) or (data and data.mana) or 0
 	local reading = player:GetAttribute("Reading") == true
 	coinsLabel.Text = fmt(coins)
-	coinsSub.Text = "+" .. fmt((player:GetAttribute("Income") :: number?) or 0) .. "/s"
+	coinsSub.Text = "+" .. fmt((player:GetAttribute("Income") :: number?) or 0) .. "/s · recinto $" .. fmt((player:GetAttribute("Stored") :: number?) or 0)
 	manaLabel.Text = fmt(mana)
 	manaSub.Text = if reading and data then string.format("+%s/s leyendo", fmt(data.manaRate)) else "Fuerza mágica"
 
@@ -492,6 +542,10 @@ local function update(dt: number)
 		guide("", nil)
 	elseif ready > 0 then
 		guide("🥚 ¡Huevo listo! Ábrelo en tu recinto", if eggPart then eggPart.Position + Vector3.new(0, 3, 0) else nil)
+	elseif not reading and ((player:GetAttribute("Stored") :: number?) or 0) >= math.max(50, ((player:GetAttribute("Income") :: number?) or 0) * 30) then
+		local plot = World.myPlot()
+		local pad = plot and plot:FindFirstChild("CollectPad") :: BasePart?
+		guide("💰 Pisa la plataforma dorada de tu recinto para cobrar", if pad then pad.Position + Vector3.new(0, 2, 0) else nil)
 	elseif reading then
 		guide(if mana < 10 and (data.totalConjured or 0) == 0 then "Lee hasta tener 10 de maná y ve al PORTAL" else "", nil)
 	elseif (data.totalConjured or 0) == 0 and mana < 10 then
@@ -510,9 +564,24 @@ function UI.init()
 	buildAction()
 	buildWindows()
 	buildGuide()
+	buildHotbar()
+	rebuildHotbar()
+	Remotes.event("Collected").OnClientEvent:Connect(function(amount: number)
+		UI.toast("+$" .. fmt(amount) .. " cobrados", hex("FFE14A"))
+		local s = Instance.new("Sound")
+		s.SoundId = "rbxasset://sounds/electronicpingshort.wav"
+		s.PlaybackSpeed = 1.6
+		s.Volume = 0.5
+		s.Parent = game:GetService("SoundService")
+		s:Play()
+		task.delay(2, function()
+			s:Destroy()
+		end)
+	end)
 	PortalController.setToast(UI.toast)
 	World.setToast(UI.toast)
 	State.Changed:Connect(function()
+		rebuildHotbar()
 		if screens.Shop and screens.Shop.Enabled then
 			rebuildShop()
 		end

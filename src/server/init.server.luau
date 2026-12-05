@@ -22,18 +22,29 @@ PortalService.setEggCallback(SanctuaryService.refreshEggs)
 
 print("[Portales] Servidor listo")
 
--- Solo en Studio: atajo para pruebas (dar maná a un jugador)
+-- Solo en Studio: atajos para pruebas (maná, criaturas, huevo listo)
 if game:GetService("RunService"):IsStudio() then
 	local bf = Instance.new("BindableFunction")
-	bf.Name = "DevSetMana"
-	bf.OnInvoke = function(player: Player, mana: number)
+	bf.Name = "Dev"
+	bf.OnInvoke = function(player: Player, kind: string, a: any, b: any)
 		local data = DataService.get(player)
-		if data then
-			data.mana = mana
-			DataService.push(player)
-			return true
+		if not data then
+			return false
 		end
-		return false
+		if kind == "mana" then
+			data.mana = a
+		elseif kind == "creature" then
+			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true })
+			data.discovered[a] = true
+		elseif kind == "egg" then
+			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, readyAt = os.time(), id = b, shiny = false, odds = 1 / 300 })
+		elseif kind == "stored" then
+			data.stored = a
+		end
+		DataService.push(player)
+		SanctuaryService.refreshDisplay(player)
+		SanctuaryService.refreshEggs(player)
+		return true
 	end
 	bf.Parent = game:GetService("ServerStorage")
 end

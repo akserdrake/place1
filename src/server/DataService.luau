@@ -24,6 +24,7 @@ export type Data = {
 	totalHatched: number,
 	totalConjured: number,
 	bestWorld: number,
+	stored: number,
 }
 
 local DataService = {}
@@ -48,6 +49,7 @@ local function defaultData(): Data
 		totalHatched = 0,
 		totalConjured = 0,
 		bestWorld = 0,
+		stored = 0,
 	}
 end
 
@@ -151,6 +153,7 @@ function DataService.push(player: Player)
 		bestWorld = data.bestWorld,
 		totalHatched = data.totalHatched,
 		totalConjured = data.totalConjured,
+		stored = data.stored,
 	})
 	player:SetAttribute("Coins", data.coins)
 	player:SetAttribute("Mana", data.mana)

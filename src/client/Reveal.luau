@@ -385,8 +385,56 @@ local function big(id: string, shiny: boolean, odds: number?)
 			Font = FONT,
 		}, layer)
 		new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, oddsLabel)
-		bounceText(oddsLabel)
+		oddsLabel.Name = "Odds"
+		oddsLabel.Visible = false
 	end
+	incomeLabel.Visible = false
+
+	-- La criatura empieza como SILUETA negra y el nombre como huecos: "Z _ R _ _"
+	vf.ImageColor3 = Color3.new(0, 0, 0)
+	local letters = {}
+	for _, cp in utf8.codes(data.name) do
+		table.insert(letters, utf8.char(cp))
+	end
+	local shown = {}
+	local function render()
+		local out = {}
+		for k, ch in letters do
+			if ch == " " then
+				table.insert(out, "  ")
+			elseif shown[k] then
+				table.insert(out, ch)
+			else
+				table.insert(out, "_")
+			end
+		end
+		nameLabel.Text = table.concat(out, " ")
+	end
+	render()
+
+	-- Brillo en los bordes del color de la rareza
+	local edges = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, layer)
+	for _, rot in { 0, 90 } do
+		local e = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = rarity.color, BorderSizePixel = 0 }, edges)
+		new("UIGradient", {
+			Rotation = rot,
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.45), NumberSequenceKeypoint.new(0.14, 1), NumberSequenceKeypoint.new(0.86, 1), NumberSequenceKeypoint.new(1, 0.45) }),
+		}, e)
+	end
+	edges.Visible = false
+
+	local tapLabel = new("TextLabel", {
+		Size = UDim2.fromOffset(400, 24),
+		Position = UDim2.fromScale(0.5, 0.92),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1,
+		Text = "Toca para continuar",
+		TextColor3 = Color3.fromRGB(230, 230, 240),
+		TextScaled = true,
+		Font = FONT,
+		Visible = false,
+	}, layer)
+	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, tapLabel)
 
 	sound(if isMythic then 0.8 else 1, 0.8)
 	fovPunch(if isMythic then 55 else 62, if isMythic then 3 else 1.6)
@@ -395,7 +443,7 @@ local function big(id: string, shiny: boolean, odds: number?)
 		confetti(layer, { rarity.color, Color3.new(1, 1, 1), Color3.fromRGB(255, 230, 100) }, if isMythic then 70 else 40)
 	end
 
-	-- Secreta: nombre "glitch" que se revela letra a letra
+	-- Secreta: el título y la pantalla se vuelven locos antes del ahorcado
 	if isSecret then
 		local glyphs = "#@%&?!$*"
 		local t0 = os.clock()
@@ -413,11 +461,7 @@ local function big(id: string, shiny: boolean, odds: number?)
 		end
 		layer.Position = UDim2.fromOffset(0, 0)
 		title.Text = "¡" .. string.upper(rarity.name) .. "!"
-		for i = 1, #data.name do
-			nameLabel.Text = data.name:sub(1, i)
-			sound(1 + i * 0.05, 0.3)
-			task.wait(0.06)
-		end
+		render()
 		local hueConn = RunService.RenderStepped:Connect(function()
 			title.TextColor3 = Color3.fromHSV((os.clock() * 0.5) % 1, 0.7, 1)
 		end)
@@ -426,8 +470,68 @@ local function big(id: string, shiny: boolean, odds: number?)
 		end)
 	end
 
-	local hold = if isSecret then 2.8 elseif isMythic then 3 elseif order >= 4 then 2.6 else 1.9
-	task.wait(hold)
+	-- Ahorcado: las letras aparecen en orden aleatorio, cada vez más lento
+	local order2 = {}
+	for k, ch in letters do
+		if ch ~= " " then
+			table.insert(order2, k)
+		end
+	end
+	for k = #order2, 2, -1 do
+		local j = math.random(1, k)
+		order2[k], order2[j] = order2[j], order2[k]
+	end
+	local total = 0.9 + order * 0.25
+	for k, idx in order2 do
+		if k == #order2 then
+			task.wait(0.35 + order * 0.08) -- la última letra se hace esperar
+		else
+			task.wait(total / #order2)
+		end
+		shown[idx] = true
+		render()
+		sound(1 + k * 0.06, 0.35)
+		local sc = nameLabel:FindFirstChild("Pop") :: UIScale? or new("UIScale", { Name = "Pop" }, nameLabel)
+		;(sc :: UIScale).Scale = 1.15
+		tween(sc :: UIScale, 0.15, { Scale = 1 })
+	end
+	-- ¡Revelado! la silueta toma color, nombre en el color de la rareza
+	local flashF = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, layer)
+	tween(flashF, 0.5, { BackgroundTransparency = 1 })
+	task.delay(0.55, function()
+		flashF:Destroy()
+	end)
+	nameLabel.Text = data.name
+	nameLabel.TextColor3 = rarity.color:Lerp(Color3.new(1, 1, 1), 0.25)
+	bounceText(nameLabel)
+	tween(vf, 0.4, { ImageColor3 = Color3.new(1, 1, 1) })
+	edges.Visible = true
+	incomeLabel.Visible = true
+	bounceText(incomeLabel)
+	local oddsL = layer:FindFirstChild("Odds") :: TextLabel?
+	if oddsL then
+		oddsL.Visible = true
+		bounceText(oddsL)
+	end
+	sound(1.4, 0.8)
+	shake(0.3 + order * 0.1, 0.4)
+	ring(layer, rarity.color, 0)
+
+	local hold = if isSecret then 3.4 elseif isMythic then 3.4 elseif order >= 4 then 3 else 2.4
+	local clicked = false
+	local inputConn = game:GetService("UserInputService").InputBegan:Connect(function(input)
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch or input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.Space then
+			clicked = true
+		end
+	end)
+	task.wait(0.8)
+	tapLabel.Visible = true
+	local h0 = os.clock()
+	while os.clock() - h0 < hold and not clicked do
+		task.wait()
+	end
+	inputConn:Disconnect()
 
 	tween(vscale, 0.3, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
 	tween(dim, 0.4, { BackgroundTransparency = 1 })
@@ -541,11 +645,7 @@ function Reveal.egg(id: string, shiny: boolean, world: number?, odds: number?)
 		tween(dim, 0.3, { BackgroundTransparency = 1 })
 		task.wait(0.35)
 		layer:Destroy()
-		if level <= 2 then
-			popup(id, shiny, "egg")
-		else
-			big(id, shiny, odds)
-		end
+		big(id, shiny, odds)
 	end)
 	pump()
 end

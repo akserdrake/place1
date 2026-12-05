@@ -10,6 +10,7 @@ local EVENTS = {
 	"State", -- S->C: datos del jugador (snapshot)
 	"Announce", -- S->Todos: anuncio de mítica/secreta
 	"Channel", -- C->S: canalizar maná mientras lees
+	"Collected", -- S->C: has cobrado el dinero de tu recinto
 }
 
 local FUNCTIONS = {
