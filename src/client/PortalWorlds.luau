@@ -41,7 +41,7 @@ local THEMES: { Theme } = {
 	{ -- Volcán
 		floorA = hex("3a2a26"), floorB = hex("2c201e"), line = hex("ff7a1a"),
 		wall = { hex("3a1c14"), hex("4a2418"), hex("5c2c1c") }, lip = hex("ff5a14"), lipMat = Enum.Material.Neon,
-		wallMat = Enum.Material.Basalt, floorMat = Enum.Material.Basalt, fog = hex("a0401a"), haze = 1.5, ambient = hex("90402a"), motes = hex("ff9a3a"), props = "volcano", clock = 18.3,
+		wallMat = Enum.Material.Basalt, floorMat = Enum.Material.Basalt, fog = hex("a0401a"), haze = 1.5, ambient = hex("b0603a"), motes = hex("ff9a3a"), props = "volcano", clock = 17.6,
 	},
 	{ -- Abismo (fondo marino)
 		floorA = hex("d8c89a"), floorB = hex("c8b888"), line = hex("6ff0ff"),
@@ -56,7 +56,7 @@ local THEMES: { Theme } = {
 	{ -- Vacío
 		floorA = hex("1a0f2a"), floorB = hex("120a1e"), line = hex("c050ff"),
 		wall = { hex("0e0818"), hex("160c26"), hex("201234") }, lip = hex("b040ff"), lipMat = Enum.Material.Neon,
-		fog = hex("2a0a40"), haze = 1.4, ambient = hex("50306a"), motes = hex("d68aff"), props = "void", clock = 0,
+		fog = hex("2a0a40"), haze = 1.4, ambient = hex("7a54a8"), motes = hex("d68aff"), props = "void", clock = 0,
 	},
 	{ -- Origen
 		floorA = hex("ffffff"), floorB = hex("f2ecf8"), line = hex("ff60dc"),
@@ -79,9 +79,17 @@ local function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, 
 	p.Size = size
 	p.CFrame = cf
 	p.Color = color
-	p.Material = mat or Enum.Material.SmoothPlastic
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
+	-- estilo de piezas con studs, como el mapa; solo la luz/cristal/agua van sin studs
+	if mat == Enum.Material.Neon or mat == Enum.Material.Glass or mat == Enum.Material.ForceField then
+		p.Material = mat :: Enum.Material
+		p.TopSurface = Enum.SurfaceType.Smooth
+		p.BottomSurface = Enum.SurfaceType.Smooth
+	else
+		p.Material = Enum.Material.Plastic
+		for _, face in { "TopSurface", "BottomSurface", "FrontSurface", "BackSurface", "LeftSurface", "RightSurface" } do
+			(p :: any)[face] = Enum.SurfaceType.Studs
+		end
+	end
 	if shape then
 		p.Shape = shape
 	end
@@ -275,10 +283,10 @@ end
 local function buildFloor(f: Instance, i: number, t: Theme)
 	local z0 = PortalWorlds.gateZ(i)
 	local y = PortalWorlds.ORIGIN.Y
-	local tile = W / 2
+	local tile = W / 4
 	local rows = math.floor(L / tile)
 	for r = 0, rows - 1 do
-		for c = 0, 1 do
+		for c = 0, 3 do
 			local col = if (r + c) % 2 == 0 then t.floorA else t.floorB
 			part(f, Vector3.new(tile, 2, tile), CFrame.new(-W / 2 + tile * (c + 0.5), y - 1, z0 - tile * (r + 0.5)), col, t.floorMat)
 		end
@@ -306,7 +314,12 @@ local function buildWalls(f: Instance, i: number, t: Theme): { [number]: { [numb
 				local h = 14 + k * 14 + rng:NextNumber(-3, 4)
 				local z = z0 - seg * (j + 0.5)
 				heights[side][k][j] = h + 1.6
-				part(f, Vector3.new(depth, h, seg + 0.2), CFrame.new(x, y + h / 2, z), t.wall[k], t.wallMat)
+				-- pared a cuadros: dos tonos alternos por tramo y por mitad de altura
+				local cA = t.wall[k]
+				local cB = t.wall[k]:Lerp(Color3.new(0, 0, 0), 0.14)
+				local half = h / 2
+				part(f, Vector3.new(depth, half, seg + 0.2), CFrame.new(x, y + half / 2, z), if j % 2 == 0 then cA else cB, t.wallMat)
+				part(f, Vector3.new(depth, h - half, seg + 0.2), CFrame.new(x, y + half + (h - half) / 2, z), if j % 2 == 0 then cB else cA, t.wallMat)
 				-- borde (hierba / cristal / lava…) con "goteos" que caen por la pared hacia el pasillo
 				part(f, Vector3.new(depth + 1.2, 2, seg + 0.4), CFrame.new(x, y + h + 0.6, z), t.lip, t.lipMat)
 				if k == 1 then
@@ -329,21 +342,66 @@ local function buildDecor(f: Instance, i: number, t: Theme, heights: { [number]:
 	local rng = Random.new(500 + i * 13)
 	local fn = PROPS[t.props]
 	-- en el suelo, pegados a los lados (dejan libre el centro para el vuelo)
-	for k = 1, 16 do
+	for k = 1, 26 do
 		local side = if k % 2 == 0 then 1 else -1
-		local z = z0 - 30 - (k - 1) * ((L - 60) / 15) + rng:NextNumber(-6, 6)
+		local z = z0 - 24 - (k - 1) * ((L - 48) / 25) + rng:NextNumber(-5, 5)
 		local x = side * rng:NextNumber(W / 2 - 13, W / 2 - 6)
 		fn(f, CFrame.new(x, y, z) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), rng, rng:NextNumber(0.8, 1.2))
 	end
 	-- sobre las terrazas, más grandes
-	for k = 1, 12 do
+	for k = 1, 20 do
 		local side = if k % 2 == 0 then 1 else -1
-		local tier = rng:NextInteger(1, 2)
-		local z = z0 - 20 - (k - 1) * ((L - 40) / 11)
+		local tier = rng:NextInteger(1, 3)
+		local z = z0 - 14 - (k - 1) * ((L - 28) / 19)
 		local x = side * (W / 2 + (tier - 1) * 22 + 11)
 		local j = math.clamp(math.floor((z0 - z) / 40), 0, math.floor(L / 40) - 1)
 		local top = y + heights[side][tier][j]
 		fn(f, CFrame.new(x, top, z) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), rng, rng:NextNumber(1.2, 1.7))
+	end
+	-- PIEZA GIGANTE del mundo: dos versiones enormes de su decoración a media distancia
+	for _, side in { -1, 1 } do
+		local z = z0 - L * (if side < 0 then 0.42 else 0.62)
+		local j = math.clamp(math.floor((z0 - z) / 40), 0, math.floor(L / 40) - 1)
+		local top = y + heights[side][2][j]
+		fn(f, CFrame.new(side * (W / 2 + 33), top, z) * CFrame.Angles(0, rng:NextNumber(0, 6), 0), rng, 3.2)
+	end
+	-- farolas del color del mundo a lo largo del camino
+	local lampCol = Config.Worlds[i].color:Lerp(Color3.new(1, 1, 1), 0.3)
+	for z = z0 - 18, z0 - L + 18, -36 do
+		for _, side in { -1, 1 } do
+			local base = CFrame.new(side * (W / 2 - 4), y, z)
+			part(f, Vector3.new(2.4, 1, 2.4), base * CFrame.new(0, 0.5, 0), t.wall[1])
+			part(f, Vector3.new(0.9, 8, 0.9), base * CFrame.new(0, 5, 0), t.wall[2])
+			part(f, Vector3.new(2.6, 0.5, 2.6), base * CFrame.new(0, 9.1, 0), t.wall[2])
+			local bulb = part(f, Vector3.new(1.4, 1.8, 1.4), base * CFrame.new(0, 10.3, 0), lampCol, Enum.Material.Neon)
+			for _, d in { Vector3.new(0.9, 0, 0.9), Vector3.new(-0.9, 0, 0.9), Vector3.new(0.9, 0, -0.9), Vector3.new(-0.9, 0, -0.9) } do
+				part(f, Vector3.new(0.3, 2.2, 0.3), base * CFrame.new(d + Vector3.new(0, 10.3, 0)), t.wall[1])
+			end
+			part(f, Vector3.new(2.8, 0.6, 2.8), base * CFrame.new(0, 11.6, 0), t.lip, if t.lipMat == Enum.Material.Neon then Enum.Material.Neon else nil)
+			glow(bulb, lampCol, 18, 1.2)
+		end
+	end
+	-- detalles pequeños por el suelo: matas, piedras y flores del color del mundo
+	for _ = 1, 46 do
+		local side = if rng:NextNumber() < 0.5 then -1 else 1
+		local x = side * rng:NextNumber(8, W / 2 - 3)
+		local z = z0 - rng:NextNumber(6, L - 6)
+		local r = rng:NextNumber()
+		if r < 0.45 then
+			-- mata: 3 bloques del borde
+			for q = 1, 3 do
+				part(f, Vector3.new(0.8, rng:NextNumber(1, 2.4), 0.8), CFrame.new(x + q * 0.7 - 1.4, y + 0.6, z + rng:NextNumber(-0.6, 0.6)) * CFrame.Angles(0, 0, rng:NextNumber(-0.3, 0.3)), t.lip, if t.lipMat == Enum.Material.Neon then Enum.Material.Neon else nil)
+			end
+		elseif r < 0.8 then
+			-- piedra en dos capas
+			local sz = rng:NextNumber(1.5, 3.2)
+			part(f, Vector3.new(sz, sz * 0.6, sz * 0.9), CFrame.new(x, y + sz * 0.3, z) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), t.wall[2])
+			part(f, Vector3.new(sz * 0.6, sz * 0.4, sz * 0.5), CFrame.new(x + 0.3, y + sz * 0.75, z) * CFrame.Angles(0, rng:NextNumber(0, 3), 0), t.wall[3])
+		else
+			-- flor / brillo
+			part(f, Vector3.new(0.3, 1.2, 0.3), CFrame.new(x, y + 0.6, z), t.wall[1])
+			part(f, Vector3.new(1, 0.5, 1), CFrame.new(x, y + 1.4, z), Color3.fromHSV(rng:NextNumber(), 0.5, 1), Enum.Material.Neon)
+		end
 	end
 end
 

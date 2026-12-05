@@ -9,7 +9,7 @@ local Remotes = {}
 local EVENTS = {
 	"State", -- S->C: datos del jugador (snapshot)
 	"Announce", -- S->Todos: anuncio de mítica/secreta
-	"Channel", -- C->S: canalizar maná mientras lees
+	"Bubble", -- S->C: aparece una burbuja de multiplicador mientras lees
 	"Collected", -- S->C: has cobrado el dinero de tu recinto
 }
 
@@ -19,6 +19,7 @@ local FUNCTIONS = {
 	"Hatch", -- abrir un huevo listo
 	"Sell", -- vender una criatura
 	"Buy", -- comprar mejora
+	"Pop", -- tocar una burbuja de multiplicador
 }
 
 local folder: Folder

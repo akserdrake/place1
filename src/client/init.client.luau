@@ -3,19 +3,22 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local State = require(script.State)
 local Reveal = require(script.Reveal)
+local Hatch = require(script.Hatch)
 local PortalController = require(script.PortalController)
 local World = require(script.World)
 local UI = require(script.UI)
 
 State.init()
 Reveal.init()
+Hatch.init()
 PortalController.init()
 World.init()
 UI.init()
 
 Remotes.event("Announce").OnClientEvent:Connect(function(info)
-	Reveal.announce(info.player, info.id, info.shiny)
+	Reveal.announce(info.player, info.id, info.shiny, Config.variantTag(info.size, info.mut, false))
 end)

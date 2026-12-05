@@ -60,7 +60,12 @@ local function onConjure(player: Player)
 		readyAt = os.time() + Config.hatchTime(depth, data.upgrades.warmth),
 		id = id,
 		shiny = Luck.shiny(luck),
+		size = "Normal",
+		mut = "Normal",
 	}
+	local sizeP, mutP
+	egg.size, sizeP = Luck.size(luck)
+	egg.mut, mutP = Luck.mutation(luck)
 	table.insert(data.eggs, egg)
 	data.totalConjured += 1
 	local record = depth > data.bestWorld
@@ -87,13 +92,14 @@ local function onConjure(player: Player)
 		total += w
 	end
 	odds *= (weights[id] or 0) / math.max(total, 1e-9)
+	odds *= sizeP * mutP
 	egg.odds = odds
 	DataService.push(player)
 	if onEggAdded then
 		onEggAdded(player)
 	end
 	local rarity = Config.Creatures[id].rarity
-	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds }
+	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds, size = egg.size, mut = egg.mut, uid = egg.uid }
 end
 
 function PortalService.setEggCallback(fn: (Player) -> ())

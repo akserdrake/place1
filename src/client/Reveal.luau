@@ -651,7 +651,7 @@ function Reveal.egg(id: string, shiny: boolean, world: number?, odds: number?)
 end
 
 -- Anuncio a todo el servidor
-function Reveal.announce(playerName: string, id: string, shiny: boolean)
+function Reveal.announce(playerName: string, id: string, shiny: boolean, tag: string?)
 	local rarity = rarityOf(id)
 	local data = Config.Creatures[id]
 	local banner = new("Frame", {
@@ -674,7 +674,7 @@ function Reveal.announce(playerName: string, id: string, shiny: boolean)
 			playerName,
 			rarity.color:ToHex(),
 			if shiny then "✨ " else "",
-			data.name,
+			(if tag and tag ~= "" then tag .. " " else "") .. data.name,
 			rarity.name
 		),
 		TextColor3 = Color3.new(1, 1, 1),

@@ -1,6 +1,7 @@
 --!strict
--- Recintos: asigna uno a cada jugador, muestra sus huevos en las incubadoras y sus mejores
--- criaturas en los pedestales, genera dinero y gestiona eclosión, tienda y venta.
+-- Recintos: asigna uno a cada jugador. Los HUEVOS están en el suelo (en nidos) hasta que se
+-- abren; las CRIATURAS que más ganan están sueltas por el prado (el cliente las hace pasear).
+-- El dinero se acumula en la plataforma de cobro. Aquí también: abrir huevo, tienda y venta.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,9 +21,7 @@ local playerPlot: { [Player]: Model } = {}
 local lastDisplayKey: { [Player]: string } = {}
 local lastEggKey: { [Player]: string } = {}
 
-local LOCKED = Color3.fromHex("3a3550")
-local OPEN = Color3.fromHex("00e5ff")
-local READY = Color3.fromHex("8cff00")
+local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 
 local function setOwnerLabel(plot: Model, text: string)
 	local sign = plot:FindFirstChild("Sign")
@@ -61,44 +60,62 @@ local function assignPlot(player: Player)
 	end
 end
 
+local function setPadAmount(plot: Model, text: string)
+	local pad = plot:FindFirstChild("CollectPad")
+	local cg = pad and pad:FindFirstChild("CollectGui")
+	if cg then
+		((cg :: any).Amount :: TextLabel).Text = text
+	end
+end
+
 local function releasePlot(player: Player)
 	local plot = playerPlot[player]
 	if plot then
 		owners[plot] = nil
 		playerPlot[player] = nil
 		setOwnerLabel(plot, "Recinto libre");
-		(plot :: any).Display:ClearAllChildren()
-		local pad = plot:FindFirstChild("CollectPad")
-		local cg = pad and pad:FindFirstChild("CollectGui")
-		if cg then
-			((cg :: any).Amount :: TextLabel).Text = "$0"
-		end
-		for _, inc in (plot :: any).Incubators:GetChildren() do
-			local egg = inc:FindFirstChild("Egg")
-			if egg then
-				egg:Destroy()
-			end
-			(inc :: any).Ring.Color = LOCKED
-		end
+		(plot :: any).Display:ClearAllChildren();
+		(plot :: any).Eggs:ClearAllChildren()
+		setPadAmount(plot, "$0")
 	end
 	lastDisplayKey[player] = nil
 	lastEggKey[player] = nil
 end
 
--- Pedestales con las criaturas que más dinero dan
+local function label(bb: BillboardGui, name: string, text: string, color: Color3, y: number, h: number)
+	local l = Instance.new("TextLabel")
+	l.Name = name
+	l.Size = UDim2.fromScale(1, h)
+	l.Position = UDim2.fromScale(0, y)
+	l.BackgroundTransparency = 1
+	l.TextScaled = true
+	l.FontFace = FONT
+	l.TextColor3 = color
+	l.Text = text
+	local st = Instance.new("UIStroke")
+	st.Thickness = 2.4
+	st.Parent = l
+	l.Parent = bb
+end
+
+-- Criaturas sueltas por el prado (las que más ganan)
 function SanctuaryService.refreshDisplay(player: Player)
 	local plot = playerPlot[player]
 	local data = DataService.get(player)
 	if not plot or not data then
 		return
 	end
+	-- mientras se ve la animación de abrir el huevo, la criatura nueva aún no aparece
+	local hold = DataService.session(player).holdDisplay
+	if hold and os.clock() < hold then
+		return
+	end
 	local shown = DataService.displayed(data)
-	local slots = Config.pedestalSlots(data.upgrades.pedestal)
 	local parts = {}
 	for _, c in shown do
-		table.insert(parts, c.id .. (if c.shiny then "*" else ""))
+		table.insert(parts, tostring(c.uid))
 	end
-	local key = slots .. ":" .. table.concat(parts, ",")
+	local key = table.concat(parts, ",")
 	if lastDisplayKey[player] == key then
 		return
 	end
@@ -107,67 +124,42 @@ function SanctuaryService.refreshDisplay(player: Player)
 	local display = (plot :: any).Display :: Folder
 	display:ClearAllChildren()
 	local floor = plot.PrimaryPart :: BasePart
-	for i = 1, math.min(slots, #MapBuilder.PedestalSpots) do
-		local spot = MapBuilder.PedestalSpots[i]
-		local c = shown[i]
-		local base = floor.CFrame * CFrame.new(spot.X, 0.5, spot.Z)
-		-- sitio en la hierba: un círculo fino (vacío = verde claro, ocupado = color de la rareza)
-		local rarity = if c then Config.Rarities[Config.Creatures[c.id].rarity] else nil
-		local spotPart = Instance.new("Part")
-		spotPart.Name = "Spot" .. i
-		spotPart.Anchored = true
-		spotPart.CanCollide = false
-		spotPart.Shape = Enum.PartType.Cylinder
-		spotPart.Size = Vector3.new(0.2, 7, 7)
-		spotPart.CFrame = base * CFrame.new(0, 0.55, 0) * CFrame.Angles(0, 0, math.rad(90))
-		spotPart.Material = if rarity then Enum.Material.Neon else Enum.Material.SmoothPlastic
-		spotPart.Color = if rarity then rarity.color else Color3.fromHex("9fd88a")
-		spotPart.Transparency = if rarity then 0.55 else 0.4
-		spotPart.Parent = display
-		if c and rarity then
-			local model = CreatureModel.build(c.id, c.shiny, 1.15)
-			-- miran hacia la entrada del recinto
-			model:PivotTo(base * CFrame.new(0, 0.5, 0))
-			model:SetAttribute("Display", true)
-			model.Parent = display
-			-- cartel flotante: nombre, rareza y dinero por segundo
-			local _, ext = model:GetBoundingBox()
-			local bb = Instance.new("BillboardGui")
-			bb.Size = UDim2.fromOffset(160, 58)
-			bb.StudsOffsetWorldSpace = Vector3.new(0, ext.Y + 0.5, 0)
-			bb.MaxDistance = 70
-			bb.Adornee = spotPart
-			local function line(name: string, text: string, color: Color3, y: number, h: number)
-				local l = Instance.new("TextLabel")
-				l.Name = name
-				l.Size = UDim2.fromScale(1, h)
-				l.Position = UDim2.fromScale(0, y)
-				l.BackgroundTransparency = 1
-				l.TextScaled = true
-				l.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-				l.TextColor3 = color
-				l.Text = text
-				local st = Instance.new("UIStroke")
-				st.Thickness = 2
-				st.Parent = l
-				l.Parent = bb
-			end
-			line("Name", (if c.shiny then "✨ " else "") .. Config.Creatures[c.id].name, Color3.new(1, 1, 1), 0, 0.4)
-			line("Rarity", rarity.name, rarity.color, 0.4, 0.28)
-			line("Income", "$" .. Config.formatNumber(Config.creatureIncome(c.id, c.shiny)) .. "/s", Color3.fromHex("8cff6a"), 0.68, 0.32)
-			bb.Parent = spotPart
-		end
+	for i, c in shown do
+		local spot = MapBuilder.MeadowSpots[((i - 1) % #MapBuilder.MeadowSpots) + 1]
+		local rarity = Config.Rarities[Config.Creatures[c.id].rarity]
+		local size = Config.size(c.size)
+		local model = CreatureModel.build(c.id, c.shiny, 1.15 * (size.scale or 1), c.mut)
+		model:PivotTo(floor.CFrame * CFrame.new(spot.X, 0.5, spot.Z) * CFrame.Angles(0, math.random() * math.pi * 2, 0))
+		model:SetAttribute("Display", true)
+		model:SetAttribute("Uid", c.uid)
+		model.Name = "Creature" .. c.uid
+		-- cartel flotante: variantes, nombre, rareza y dinero por segundo
+		local _, ext = model:GetBoundingBox()
+		local bb = Instance.new("BillboardGui")
+		bb.Name = "Tag"
+		bb.Size = UDim2.fromOffset(170, 76)
+		bb.StudsOffsetWorldSpace = Vector3.new(0, ext.Y + 1, 0)
+		bb.MaxDistance = 80
+		bb.LightInfluence = 0
+		bb.Adornee = model.PrimaryPart
+		local tag = Config.variantTag(c.size, c.mut, c.shiny)
+		local mut = Config.mutation(c.mut)
+		label(bb, "Variant", tag, mut.color or Color3.fromHex("ffe14a"), 0, 0.24)
+		label(bb, "Name", Config.Creatures[c.id].name, Color3.new(1, 1, 1), 0.24, 0.3)
+		label(bb, "Rarity", rarity.name, rarity.color, 0.54, 0.2)
+		label(bb, "Income", "$" .. Config.formatNumber(Config.creatureIncome(c.id, c.shiny, c.size, c.mut)) .. "/s", Color3.fromHex("8cff6a"), 0.74, 0.26)
+		bb.Parent = model
+		model.Parent = display
 	end
 end
 
--- Huevos en las incubadoras (ordenados por el que antes eclosiona)
+-- Huevos en el suelo de los nidos (por orden de llegada)
 function SanctuaryService.refreshEggs(player: Player)
 	local plot = playerPlot[player]
 	local data = DataService.get(player)
 	if not plot or not data then
 		return
 	end
-	local slots = Config.incubatorSlots(data.upgrades.incubator)
 	local eggs = table.clone(data.eggs)
 	table.sort(eggs, function(a, b)
 		return a.uid < b.uid
@@ -176,32 +168,25 @@ function SanctuaryService.refreshEggs(player: Player)
 	for _, e in eggs do
 		table.insert(parts, tostring(e.uid))
 	end
-	local key = slots .. ":" .. table.concat(parts, ",")
+	local key = table.concat(parts, ",")
 	if lastEggKey[player] == key then
 		return
 	end
 	lastEggKey[player] = key
 
-	for _, inc in (plot :: any).Incubators:GetChildren() do
-		local i = inc:GetAttribute("Index") :: number
-		local old = inc:FindFirstChild("Egg")
-		if old then
-			old:Destroy()
-		end
-		inc:SetAttribute("EggUid", nil)
-		inc:SetAttribute("ReadyAt", nil)
-		local ring = (inc :: any).Ring :: BasePart
-		ring.Color = if i <= slots then OPEN else LOCKED
-		local e = eggs[i]
-		if e and i <= slots then
-			local egg = EggModel.build(e.world, 1)
-			egg.Name = "Egg"
-			egg:PivotTo((inc.PrimaryPart :: BasePart).CFrame * CFrame.Angles(0, 0, math.rad(-90)) * CFrame.new(0, 0.6, 0))
-			egg.Parent = inc
-			inc:SetAttribute("EggUid", e.uid)
-			inc:SetAttribute("ReadyAt", e.readyAt)
-			inc:SetAttribute("World", e.world)
-		end
+	local folder = (plot :: any).Eggs :: Folder
+	folder:ClearAllChildren()
+	local floor = plot.PrimaryPart :: BasePart
+	for i, e in eggs do
+		local spot = MapBuilder.EggSpots[((i - 1) % #MapBuilder.EggSpots) + 1]
+		local scale = 1.2 * math.sqrt(Config.size(e.size).scale or 1)
+		local egg = EggModel.build(e.world, scale, e.mut)
+		egg.Name = "Egg" .. e.uid
+		egg:PivotTo(floor.CFrame * CFrame.new(spot.X, 1, spot.Z) * CFrame.Angles(0, math.rad(i * 37), 0))
+		egg:SetAttribute("EggUid", e.uid)
+		egg:SetAttribute("ReadyAt", e.readyAt)
+		egg:SetAttribute("World", e.world)
+		egg.Parent = folder
 	end
 end
 
@@ -221,7 +206,7 @@ local function onHatch(player: Player, uid: any)
 	end
 	local egg = data.eggs[index]
 	if os.time() < egg.readyAt then
-		return { ok = false, msg = "Todavía se está incubando" }
+		return { ok = false, msg = "Todavía no está listo" }
 	end
 	table.remove(data.eggs, index)
 	local isNew = not data.discovered[egg.id]
@@ -229,19 +214,26 @@ local function onHatch(player: Player, uid: any)
 	data.totalHatched += 1
 	local stored = #data.creatures < Config.MaxInventory
 	if stored then
-		table.insert(data.creatures, { uid = DataService.newUid(data), id = egg.id, shiny = egg.shiny })
+		table.insert(data.creatures, { uid = DataService.newUid(data), id = egg.id, shiny = egg.shiny, size = egg.size, mut = egg.mut })
 	else
-		data.coins += Config.creatureIncome(egg.id, egg.shiny) * Config.SellSeconds
+		data.coins += Config.creatureIncome(egg.id, egg.shiny, egg.size, egg.mut) * Config.SellSeconds
 	end
-	if Config.Rarities[Config.Creatures[egg.id].rarity].order >= 5 then
-		task.delay(3, function()
-			Remotes.event("Announce"):FireAllClients({ player = player.DisplayName, id = egg.id, shiny = egg.shiny })
+	if Config.Rarities[Config.Creatures[egg.id].rarity].order >= 5 or Config.mutation(egg.mut).mult >= 30 or Config.size(egg.size).mult >= 25 then
+		task.delay(4, function()
+			Remotes.event("Announce"):FireAllClients({ player = player.DisplayName, id = egg.id, shiny = egg.shiny, size = egg.size, mut = egg.mut })
 		end)
 	end
 	DataService.push(player)
+	-- el huevo desaparece de inmediato; la criatura aparece en el prado tras la animación
 	SanctuaryService.refreshEggs(player)
-	SanctuaryService.refreshDisplay(player)
-	return { ok = true, id = egg.id, shiny = egg.shiny, world = egg.world, new = isNew, stored = stored, odds = (egg :: any).odds }
+	DataService.session(player).holdDisplay = os.clock() + 7
+	task.delay(7.1, function()
+		SanctuaryService.refreshDisplay(player)
+	end)
+	return {
+		ok = true, id = egg.id, shiny = egg.shiny, world = egg.world, new = isNew, stored = stored,
+		odds = egg.odds, size = egg.size, mut = egg.mut,
+	}
 end
 
 local function onBuy(player: Player, key: any)
@@ -275,7 +267,7 @@ local function onSell(player: Player, uid: any)
 		return { ok = false }
 	end
 	table.remove(data.creatures, i)
-	local value = Config.creatureIncome(c.id, c.shiny) * Config.SellSeconds
+	local value = Config.creatureIncome(c.id, c.shiny, c.size, c.mut) * Config.SellSeconds
 	data.coins += value
 	DataService.push(player)
 	SanctuaryService.refreshDisplay(player)
@@ -336,10 +328,8 @@ function SanctuaryService.init(builtPlots: { Model })
 					player:SetAttribute("Income", income)
 					player:SetAttribute("Stored", data.stored)
 					local plot = playerPlot[player]
-					local pad = plot and plot:FindFirstChild("CollectPad")
-					local cg = pad and pad:FindFirstChild("CollectGui")
-					if cg then
-						((cg :: any).Amount :: TextLabel).Text = "$" .. Config.formatNumber(data.stored)
+					if plot then
+						setPadAmount(plot, "$" .. Config.formatNumber(data.stored))
 					end
 					SanctuaryService.refreshDisplay(player)
 					SanctuaryService.refreshEggs(player)

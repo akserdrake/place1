@@ -26,7 +26,7 @@ print("[Portales] Servidor listo")
 if game:GetService("RunService"):IsStudio() then
 	local bf = Instance.new("BindableFunction")
 	bf.Name = "Dev"
-	bf.OnInvoke = function(player: Player, kind: string, a: any, b: any)
+	bf.OnInvoke = function(player: Player, kind: string, a: any, b: any, c: any, d: any)
 		local data = DataService.get(player)
 		if not data then
 			return false
@@ -34,10 +34,10 @@ if game:GetService("RunService"):IsStudio() then
 		if kind == "mana" then
 			data.mana = a
 		elseif kind == "creature" then
-			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true })
+			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true, size = c, mut = d })
 			data.discovered[a] = true
 		elseif kind == "egg" then
-			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, readyAt = os.time(), id = b, shiny = false, odds = 1 / 300 })
+			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, readyAt = os.time(), id = b, shiny = false, odds = 1 / 300, size = c, mut = d })
 		elseif kind == "stored" then
 			data.stored = a
 		end

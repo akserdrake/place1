@@ -9,9 +9,9 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-export type OwnedCreature = { uid: number, id: string, shiny: boolean }
+export type OwnedCreature = { uid: number, id: string, shiny: boolean, size: string?, mut: string? }
 -- La criatura del huevo ya está decidida, pero el cliente no la ve hasta que eclosiona
-export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean, odds: number? }
+export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean, odds: number?, size: string?, mut: string? }
 
 export type Data = {
 	coins: number,
@@ -115,7 +115,7 @@ end
 function DataService.displayed(data: Data): { OwnedCreature }
 	local sorted = table.clone(data.creatures)
 	table.sort(sorted, function(a, b)
-		return Config.creatureIncome(a.id, a.shiny) > Config.creatureIncome(b.id, b.shiny)
+		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut)
 	end)
 	local n = math.min(#sorted, Config.pedestalSlots(data.upgrades.pedestal))
 	return table.move(sorted, 1, n, 1, {})
@@ -124,7 +124,7 @@ end
 function DataService.income(data: Data): number
 	local total = 0
 	for _, c in DataService.displayed(data) do
-		total += Config.creatureIncome(c.id, c.shiny)
+		total += Config.creatureIncome(c.id, c.shiny, c.size, c.mut)
 	end
 	return total
 end
@@ -136,7 +136,8 @@ function DataService.push(player: Player)
 	end
 	local eggs = {}
 	for _, e in data.eggs do
-		table.insert(eggs, { uid = e.uid, world = e.world, readyAt = e.readyAt })
+		-- el tamaño se ve (el huevo crece); la especie y la mutación no
+		table.insert(eggs, { uid = e.uid, world = e.world, readyAt = e.readyAt, size = e.size, mut = e.mut })
 	end
 	Remotes.event("State"):FireClient(player, {
 		coins = data.coins,

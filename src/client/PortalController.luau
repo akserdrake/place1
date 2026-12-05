@@ -23,6 +23,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local State = require(script.Parent.State)
 local PW = require(script.Parent.PortalWorlds)
+local Fx = require(script.Parent.Fx)
 
 local PortalController = {}
 
@@ -718,82 +719,76 @@ local function summon(fl: Flight, result: { [string]: any })
 	tapLabel.Visible = true
 	swait(0.6)
 
-	-- B) Círculo mágico: se dibuja segmento a segmento y gira
+	-- B) Círculo mágico de LUZ: anillos curvos que se encienden y giran, estrella que se dibuja
 	local circle = new("Folder", { Name = "Circle" }, temp)
-	local outer = ringOf(circle, 44, 13, Vector3.new(0.55, 0.2, 1.9), wc)
-	local inner = ringOf(circle, 30, 9, Vector3.new(0.4, 0.2, 1.8), wc)
-	local runes = new("Model", {}, circle)
+	local gcf = CFrame.new(ground + Vector3.new(0, 0.25, 0))
+	local rings = {
+		{ a = Fx.ring(circle, gcf, 13.2, 2, wc), speed = 0.4, r = 13.2 },
+		{ a = Fx.ring(circle, gcf, 11.6, 0.8, wc:Lerp(WHITE, 0.4)), speed = -0.6, r = 11.6 },
+		{ a = Fx.ring(circle, gcf, 8.6, 1.4, wc), speed = -0.9, r = 8.6 },
+		{ a = Fx.ring(circle, gcf, 4.2, 1, wc:Lerp(WHITE, 0.3)), speed = 1.4, r = 4.2 },
+	}
+	for _, rg in rings do
+		Fx.setRingRadius(rg.a, 0.1)
+	end
 	local runePts: { Vector3 } = {}
+	local runeBalls: { BasePart } = {}
 	for k = 1, 8 do
 		local a = k / 8 * math.pi * 2
-		local pt = Vector3.new(math.cos(a) * 11, 0, math.sin(a) * 11)
+		local pt = Vector3.new(math.cos(a) * 10.6, 0, math.sin(a) * 10.6)
 		table.insert(runePts, pt)
-		local r = part(runes, Vector3.new(1.4, 0.25, 1.4), CFrame.new(pt) * CFrame.Angles(0, math.rad(45) + a, 0), wc:Lerp(WHITE, 0.3), Enum.Material.Neon)
-		r.Transparency = 1
-		local bar = part(runes, Vector3.new(0.3, 0.22, 2.6), CFrame.new(pt * 0.82) * CFrame.Angles(0, -a, 0), wc, Enum.Material.Neon)
-		bar.Transparency = 1
+		local ball = Fx.ball(circle, ground + pt + Vector3.new(0, 0.5, 0), 0.1, wc:Lerp(WHITE, 0.4))
+		table.insert(runeBalls, ball)
 	end
-	-- estrella de 8 puntas: dos cuadrados, se dibujan línea a línea
-	local star = new("Model", {}, circle)
-	local starLines: { { BasePart | Vector3 } } = {}
+	-- estrella de 8 puntas (dos cuadrados) con líneas de luz que se alargan
+	local starLines = {}
 	for sq = 0, 1 do
 		for k = 0, 3 do
 			local a1 = (k / 4 + sq / 8) * math.pi * 2
 			local a2 = ((k + 1) / 4 + sq / 8) * math.pi * 2
-			local p1 = Vector3.new(math.cos(a1) * 12.4, 0, math.sin(a1) * 12.4)
-			local p2 = Vector3.new(math.cos(a2) * 12.4, 0, math.sin(a2) * 12.4)
-			local ln = part(star, Vector3.new(0.35, 0.21, 0.1), CFrame.lookAt(p1, p2), wc, Enum.Material.Neon)
-			ln.Transparency = 0.1
-			table.insert(starLines, { ln, p1, p2 } :: any)
+			local p1 = ground + Vector3.new(math.cos(a1) * 12.6, 0.3, math.sin(a1) * 12.6)
+			local p2 = ground + Vector3.new(math.cos(a2) * 12.6, 0.3, math.sin(a2) * 12.6)
+			local anchor, bm = Fx.line(circle, p1, p1 + Vector3.new(0.01, 0, 0), 0.9, wc)
+			table.insert(starLines, { anchor = anchor, beam = bm, p1 = p1, p2 = p2 })
 		end
 	end
-	local function placeCircle(rotO: number, rotI: number)
-		outer:PivotTo(CFrame.new(ground) * CFrame.Angles(0, rotO, 0))
-		inner:PivotTo(CFrame.new(ground + Vector3.new(0, 0.02, 0)) * CFrame.Angles(0, rotI, 0))
-	end
-	runes.WorldPivot = CFrame.new()
-	star.WorldPivot = CFrame.new()
-	runes:PivotTo(CFrame.new(ground))
-	star:PivotTo(CFrame.new(ground + Vector3.new(0, 0.01, 0)))
-	local spin = { o = 0, i = 0, speed = 0.4 }
-	placeCircle(0, 0)
+	local spin = { t = 0, speed = 1 }
 	local circleConn = RunService.RenderStepped:Connect(function(dt)
-		spin.o += dt * spin.speed
-		spin.i -= dt * spin.speed * 1.6
-		placeCircle(spin.o, spin.i)
+		spin.t += dt * spin.speed
+		for _, rg in rings do
+			rg.a.CFrame = gcf * CFrame.Angles(0, spin.t * rg.speed, 0)
+		end
+		for k, b in runeBalls do
+			local pt = runePts[k]
+			b.CFrame = CFrame.new(ground + (CFrame.Angles(0, spin.t * 0.4, 0) * pt) + Vector3.new(0, 0.6 + math.sin(os.clock() * 3 + k) * 0.25, 0))
+		end
 	end)
-	-- aparición secuencial
-	local outerParts = outer:GetChildren()
-	local innerParts = inner:GetChildren()
-	local drawT = if skip then 0.05 else 0.9
-	for k, p in outerParts do
-		task.delay(k / #outerParts * drawT, function()
-			(p :: BasePart).Transparency = 0
-			if k % 6 == 0 then
-				sound(1 + k / #outerParts, 0.25)
-			end
+	-- se encienden: los anillos crecen desde el centro con rebote
+	local drawT = 0.9
+	for k, rg in rings do
+		local v = new("NumberValue", { Value = 0.1 })
+		v.Changed:Connect(function(x)
+			Fx.setRingRadius(rg.a, x)
+		end)
+		task.delay((k - 1) * 0.15, function()
+			tween(v, 0.55, { Value = rg.r }, Enum.EasingStyle.Back)
+			sound(0.9 + k * 0.15, 0.35)
+		end)
+		task.delay(1.5, function()
+			v:Destroy()
 		end)
 	end
-	for k, p in innerParts do
-		task.delay(0.25 + k / #innerParts * drawT, function()
-			(p :: BasePart).Transparency = 0.1
+	for k, b in runeBalls do
+		task.delay(0.35 + k * 0.05, function()
+			tween(b, 0.3, { Size = Vector3.one * 1.1 }, Enum.EasingStyle.Back)
 		end)
 	end
-	for k, p in runes:GetChildren() do
-		task.delay(0.5 + k * 0.04, function()
-			tween(p, 0.25, { Transparency = 0 })
-		end)
-	end
-	for k, info in starLines do
-		local ln, p1, p2 = info[1] :: BasePart, info[2] :: Vector3, info[3] :: Vector3
-		local base = CFrame.new(ground + Vector3.new(0, 0.01, 0))
-		task.delay(0.3 + k * 0.09 * drawT, function()
-			local len = (p2 - p1).Magnitude
+	for k, ln in starLines do
+		task.delay(0.3 + k * 0.08 * drawT, function()
 			local v = new("NumberValue", { Value = 0 })
 			v.Changed:Connect(function(x)
-				local e = p1:Lerp(p2, x)
-				ln.Size = Vector3.new(0.35, 0.21, math.max(0.1, len * x))
-				ln.CFrame = base * CFrame.lookAt((p1 + e) / 2, p2)
+				local a1 = ln.beam.Attachment1 :: Attachment
+				a1.Position = (ln.p2 - ln.p1) * math.max(0.01, x)
 			end)
 			tween(v, 0.3, { Value = 1 })
 			task.delay(0.4, function()
@@ -801,6 +796,7 @@ local function summon(fl: Flight, result: { [string]: any })
 			end)
 		end)
 	end
+	Fx.groundWave(temp, ground + Vector3.new(0, 0.3, 0), wc, 20, 0.9)
 	orbit.rGoal, orbit.hGoal = 34, 18
 	swait(1.2)
 
@@ -856,15 +852,21 @@ local function summon(fl: Flight, result: { [string]: any })
 		bm.Transparency = NumberSequence.new(0.1)
 	end
 	-- el color del círculo pasa al de la rareza: primera pista de lo que viene
-	for _, p in circle:GetDescendants() do
-		if p:IsA("BasePart") then
-			tween(p, 0.9, { Color = rc:Lerp(WHITE, 0.15) })
-		end
+	for k, rg in rings do
+		task.delay(k * 0.1, function()
+			Fx.setRingColor(rg.a, rc:Lerp(WHITE, 0.15 + (k % 2) * 0.3))
+		end)
+	end
+	for _, ln in starLines do
+		ln.beam.Color = ColorSequence.new(rc)
+	end
+	for _, b in runeBalls do
+		tween(b, 0.9, { Color = rc:Lerp(WHITE, 0.4) })
 	end
 	for _, pil in pillars do
 		tween(pil, 0.9, { Color = rc:Lerp(WHITE, 0.4) })
 	end
-	spin.speed = 1.2
+	spin.speed = 3
 	orbit.speed, orbit.rGoal, orbit.hGoal = 0.6, 24, 9
 	local corePulse = RunService.RenderStepped:Connect(function()
 		local k = 1 + math.sin(os.clock() * 14) * 0.12
@@ -878,7 +880,7 @@ local function summon(fl: Flight, result: { [string]: any })
 			if skip then
 				break
 			end
-			lightning(temp, ground + Vector3.new(math.random(-30, 30), 40, math.random(-30, 30)), core.Position, rc)
+			Fx.lightning(temp, ground + Vector3.new(math.random(-30, 30), 40, math.random(-30, 30)), core.Position, rc, 1)
 			sound(0.5 + k * 0.06, 0.7)
 			shakeAmp = 0.8
 			doFlash(0.15, rc)
@@ -917,11 +919,20 @@ local function summon(fl: Flight, result: { [string]: any })
 		tween(pil, 0.4, { Size = Vector3.new(0.1, 1.2, 1.2), Transparency = 1 })
 	end
 	-- el círculo se expande y se apaga
-	spin.speed = 3
-	for _, p in circle:GetDescendants() do
-		if p:IsA("BasePart") then
-			tween(p, 1.4, { Transparency = 1 })
-		end
+	spin.speed = 7
+	for _, rg in rings do
+		local v = new("NumberValue", { Value = rg.r })
+		v.Changed:Connect(function(x)
+			Fx.setRingRadius(rg.a, x)
+			Fx.setRingColor(rg.a, rc, math.clamp((x - rg.r) / 20, 0, 1))
+		end)
+		tween(v, 1.2, { Value = rg.r + 20 }, Enum.EasingStyle.Quart)
+	end
+	for _, ln in starLines do
+		ln.anchor:Destroy()
+	end
+	for _, b in runeBalls do
+		tween(b, 0.5, { Size = Vector3.one * 0.05, Transparency = 1 })
 	end
 	tween(core, 0.4, { Size = Vector3.one * 0.1, Transparency = 1 })
 
@@ -984,30 +995,102 @@ local function summon(fl: Flight, result: { [string]: any })
 		tween(camera, 1, { FieldOfView = 68 })
 	end)
 
+	-- F) Variantes: el huevo CRECE (tamaño) y se TIÑE (mutación), con golpes de cámara
+	swait(1.45)
+	skip = false
+	local sizeV = Config.size(result.size)
+	local mutV = Config.mutation(result.mut)
+	local function bigText(txt: string, color: Color3)
+		worldTitle.Text = txt
+		worldTitle.TextColor3 = color
+		worldTitle.Visible = true
+		pop(worldTitle, 2.6)
+	end
+	if sizeV.mult > 1 then
+		local target = math.sqrt(sizeV.scale or 1) * 1.25
+		bigText("¡" .. sizeV.name .. "!  x" .. sizeV.mult, Color3.fromHex("ffe14a"))
+		tween(scaleV, 0.8, { Value = target }, Enum.EasingStyle.Elastic)
+		shakeAmp = 1.2 + sizeV.mult * 0.03
+		doFlash(0.3, Color3.fromHex("fff2a0"))
+		Fx.shockwave(temp, center, Color3.fromHex("ffe14a"), 26 * target, 0.7)
+		Fx.groundWave(temp, ground + Vector3.new(0, 0.3, 0), Color3.fromHex("ffe14a"), 28, 0.8)
+		Fx.burst(temp, center, { Color3.fromHex("ffe14a"), WHITE }, 60, 40)
+		sound(0.45, 1)
+		sound(1.2, 0.6)
+		tween(camera, 0.12, { FieldOfView = 82 })
+		task.delay(0.2, function()
+			tween(camera, 0.9, { FieldOfView = 68 }, Enum.EasingStyle.Quart)
+		end)
+		orbit.rGoal *= target
+		orbit.hGoal *= target
+		orbit.look = 2.5 + h * 0.5 * target
+		swait(1.3)
+		skip = false
+	end
+	if mutV.color then
+		bigText("¡" .. mutV.name .. "!  x" .. mutV.mult, mutV.color)
+		local m2 = EggModel.build(depth, 1.6, result.mut)
+		local cols = {}
+		for _, p in m2:GetDescendants() do
+			if p:IsA("BasePart") then
+				table.insert(cols, p.Color)
+			end
+		end
+		m2:Destroy()
+		local i = 0
+		for _, p in egg:GetDescendants() do
+			if p:IsA("BasePart") then
+				i += 1
+				if cols[i] then
+					tween(p, 0.45, { Color = cols[i] })
+				end
+			end
+		end
+		doFlash(0.45, mutV.color)
+		shakeAmp = 1.3
+		Fx.burst(temp, center, { mutV.color, WHITE }, 90, 45)
+		Fx.shockwave(temp, center, mutV.color, 40, 0.8)
+		Fx.groundWave(temp, ground + Vector3.new(0, 0.3, 0), mutV.color, 32, 0.9)
+		local pe = new("ParticleEmitter", {
+			Texture = Fx.SPARK, Rate = 25, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(2, 5),
+			SpreadAngle = Vector2.new(180, 180), LightEmission = 1, Color = ColorSequence.new(mutV.color),
+			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.2), NumberSequenceKeypoint.new(1, 0) }),
+		}, gather)
+		local _ = pe
+		sound(1.6, 0.9)
+		swait(1.3)
+		skip = false
+	end
+	if result.shiny then
+		bigText("¡BRILLANTE!  x" .. Config.ShinyMultiplier, Color3.fromHex("fff27a"))
+		Fx.burst(temp, center, { Color3.fromHex("fff27a"), WHITE }, 70, 35)
+		shakeAmp = 0.9
+		sound(1.8, 0.8)
+		swait(1.1)
+		skip = false
+	end
+
 	-- Efectos según rareza (como antes, alrededor del huevo invocado)
 	local aura = part(temp, Vector3.one * h * 1.6, CFrame.new(center), rc, Enum.Material.ForceField, Enum.PartType.Ball)
 	aura.Transparency = 1
-	local halos: { Model } = {}
+	local halos: { BasePart } = {}
 	if tier >= 2 then
-		local pillar = part(temp, Vector3.new(200, h * 1.1, h * 1.1), CFrame.new(ground + Vector3.new(0, 100, 0)) * CFrame.Angles(0, 0, math.rad(90)), rc, Enum.Material.Neon, Enum.PartType.Cylinder)
-		pillar.Transparency = 1
-		tween(pillar, 0.6, { Transparency = 0.6 })
+		-- columna de luz (haz brillante: el huevo se sigue viendo a través)
+		local _, col = Fx.line(temp, ground, ground + Vector3.new(0, 220, 0), h * 1.8, rc, { transparency = 0.45, texSpeed = -3, width1 = h * 0.8 })
+		col.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.3), NumberSequenceKeypoint.new(0.5, 0.6), NumberSequenceKeypoint.new(1, 1) })
 		tween(aura, 0.5, { Transparency = 0.25 })
 	end
 	if tier >= 3 then
 		for k = 1, math.min(tier - 1, 4) do
-			-- anillo fino de segmentos (no un disco) para no tapar el huevo
-			local halo = ringOf(temp, 28, h * (0.85 + k * 0.22), Vector3.new(0.3, 0.3, h * 0.2), rc:Lerp(WHITE, k * 0.12))
-			for _, seg in halo:GetChildren() do
-				(seg :: BasePart).Transparency = 0.1
-			end
+			-- anillo de luz fino (no tapa el huevo)
+			local halo = Fx.ring(temp, CFrame.new(center), h * (0.85 + k * 0.22), 0.35, rc:Lerp(WHITE, k * 0.15))
 			table.insert(halos, halo)
 		end
 	end
 	local haloConn = RunService.RenderStepped:Connect(function()
 		local t = os.clock()
 		for k, halo in halos do
-			halo:PivotTo(CFrame.new(center) * CFrame.Angles(t * (0.8 + k * 0.4), t * (1.1 - k * 0.3), k))
+			halo.CFrame = CFrame.new(center) * CFrame.Angles(t * (0.8 + k * 0.4), t * (1.1 - k * 0.3), k)
 		end
 	end)
 	local rayConn: RBXScriptConnection? = nil
@@ -1053,7 +1136,7 @@ local function summon(fl: Flight, result: { [string]: any })
 	subTitle.TextColor3 = rc:Lerp(WHITE, 0.2)
 	subTitle.Visible = true
 	pop(subTitle, 0.2)
-	chanceLabel.Text = "Va a tu incubadora · eclosiona en " .. Config.formatTime(Config.hatchTime(depth, (State.data and State.data.upgrades.warmth) or 0))
+	chanceLabel.Text = "Va a tu recinto · eclosiona en " .. Config.formatTime(Config.hatchTime(depth, (State.data and State.data.upgrades.warmth) or 0))
 	chanceLabel.Visible = true
 	if result.odds then
 		oddsLabel.Text = oddsText(result.odds)
@@ -1071,7 +1154,7 @@ local function summon(fl: Flight, result: { [string]: any })
 			subTitle.TextColor3 = Color3.fromHSV((os.clock() * 0.6) % 1, 0.7, 1)
 		end
 		if tier >= 5 and math.random() < 0.05 then
-			lightning(temp, center + Vector3.new(math.random(-25, 25), 30, math.random(-25, 25)), center, rc)
+			Fx.lightning(temp, center + Vector3.new(math.random(-25, 25), 30, math.random(-25, 25)), center, rc, 1)
 			shakeAmp = math.max(shakeAmp, 0.5)
 		end
 		task.wait()
@@ -1173,7 +1256,7 @@ function PortalController.setToast(fn: (string, Color3?) -> ())
 end
 
 -- Solo en Studio: ver un viaje sin pedir nada al servidor (para probar todos los niveles)
-function PortalController.preview(depth: number, rarity: string, odds: number, shiny: boolean, chance: number?)
+function PortalController.preview(depth: number, rarity: string, odds: number, shiny: boolean, chance: number?, size: string?, mut: string?)
 	if busy then
 		return
 	end
@@ -1182,7 +1265,7 @@ function PortalController.preview(depth: number, rarity: string, odds: number, s
 	for i = 2, NWORLDS do
 		chances[i] = chance or 0.5
 	end
-	run({ ok = true, depth = depth, record = false, chances = chances, rarity = rarity, odds = odds, shiny = shiny })
+	run({ ok = true, depth = depth, record = false, chances = chances, rarity = rarity, odds = odds, shiny = shiny, size = size, mut = mut })
 	busy = false
 end
 
@@ -1207,8 +1290,8 @@ function PortalController.init()
 	task.spawn(PW.build)
 	if RunService:IsStudio() then
 		local bf = new("BindableFunction", { Name = "DevPreview" }, gui)
-		bf.OnInvoke = function(depth, rarity, odds, shiny, chance)
-			task.delay(1, PortalController.preview, depth, rarity, odds, shiny, chance)
+		bf.OnInvoke = function(depth, rarity, odds, shiny, chance, size, mut)
+			task.delay(1, PortalController.preview, depth, rarity, odds, shiny, chance, size, mut)
 			return true
 		end
 	end

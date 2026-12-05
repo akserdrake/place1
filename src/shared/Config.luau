@@ -25,6 +25,44 @@ Config.ShinyMultiplier = 3
 Config.ShinyBaseChance = 0.02
 
 ----------------------------------------------------------------------
+-- Variantes: cada criatura sale con un TAMAÑO y una MUTACIÓN aparte de su especie.
+-- Con mucha suerte, un bicho de un mundo de atrás puede valer más que uno raro.
+----------------------------------------------------------------------
+export type Variant = { key: string, name: string, mult: number, chance: number, scale: number?, color: Color3? }
+
+Config.Sizes = {
+	{ key = "Normal", name = "", mult = 1, chance = 1, scale = 1 },
+	{ key = "Grande", name = "GRANDE", mult = 2, chance = 1 / 8, scale = 1.45 },
+	{ key = "Gigante", name = "GIGANTE", mult = 6, chance = 1 / 60, scale = 2 },
+	{ key = "Colosal", name = "COLOSAL", mult = 25, chance = 1 / 700, scale = 2.8 },
+} :: { Variant }
+
+Config.Mutations = {
+	{ key = "Normal", name = "", mult = 1, chance = 1 },
+	{ key = "Oro", name = "ORO", mult = 3, chance = 1 / 25, color = rgb(255, 196, 30) },
+	{ key = "Esmeralda", name = "ESMERALDA", mult = 8, chance = 1 / 180, color = rgb(30, 220, 110) },
+	{ key = "Diamante", name = "DIAMANTE", mult = 30, chance = 1 / 2000, color = rgb(140, 235, 255) },
+	{ key = "Arcoiris", name = "ARCOÍRIS", mult = 120, chance = 1 / 25000, color = rgb(255, 80, 220) },
+} :: { Variant }
+
+local function findVariant(list: { Variant }, key: string?): Variant
+	for _, v in list do
+		if v.key == key then
+			return v
+		end
+	end
+	return list[1]
+end
+
+function Config.size(key: string?): Variant
+	return findVariant(Config.Sizes, key)
+end
+
+function Config.mutation(key: string?): Variant
+	return findVariant(Config.Mutations, key)
+end
+
+----------------------------------------------------------------------
 -- Criaturas (modelos voxel en ReplicatedStorage.Shared.Models)
 ----------------------------------------------------------------------
 export type Creature = { name: string, rarity: string, model: string, scale: number }
@@ -86,8 +124,14 @@ Config.Book = {
 	range = 14, -- distancia máxima al atril para seguir leyendo
 	perSecond = 1, -- maná por segundo leyendo (nivel 0)
 	perLevel = 0.6, -- +60 % por nivel del Grimorio
-	channelBonus = 0.5, -- cada canalización da este % del ritmo por segundo
-	channelPerSecond = 6, -- máximo de canalizaciones que cuentan por segundo
+	-- Multiplicadores: mientras lees aparecen burbujas (x1.25, x1.5, x2, x3); al tocarlas el maná
+	-- por segundo se multiplica (se acumulan) hasta un máximo, y poco a poco vuelve a x1.
+	bubbleEvery = { 2.2, 3.6 }, -- segundos entre burbujas
+	bubbleLife = 3.2, -- segundos que dura una burbuja antes de desaparecer
+	bubbles = { { mult = 1.25, weight = 50 }, { mult = 1.5, weight = 30 }, { mult = 2, weight = 14 }, { mult = 3, weight = 6 } },
+	maxMult = 25, -- tope del multiplicador
+	holdSeconds = 6, -- tiempo que se mantiene el multiplicador tras la última burbuja
+	decayPerSecond = 0.35, -- luego cae un 35 % por segundo hacia x1
 }
 
 Config.ConjureCooldown = 1.5
@@ -105,9 +149,9 @@ export type Upgrade = { name: string, description: string, icon: string, maxLeve
 Config.Upgrades = {
 	wand = { name = "Varita", description = "+20 % de suerte en los portales", icon = "🪄", maxLevel = 25, baseCost = 60, growth = 1.7 },
 	book = { name = "Grimorio", description = "+60 % de maná al leer", icon = "📖", maxLevel = 25, baseCost = 40, growth = 1.65 },
-	incubator = { name = "Incubadora", description = "+1 huevo incubando a la vez", icon = "🥚", maxLevel = 6, baseCost = 150, growth = 3 },
+	incubator = { name = "Nido", description = "+1 huevo a la vez en tu recinto", icon = "🥚", maxLevel = 6, baseCost = 150, growth = 3 },
 	warmth = { name = "Calor mágico", description = "Los huevos eclosionan un 10 % antes", icon = "🔥", maxLevel = 8, baseCost = 300, growth = 2.2 },
-	pedestal = { name = "Pedestales", description = "+2 criaturas expuestas que dan dinero", icon = "🏛️", maxLevel = 5, baseCost = 250, growth = 2.5 },
+	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "🌿", maxLevel = 5, baseCost = 250, growth = 2.5 },
 } :: { [string]: Upgrade }
 
 Config.UpgradeOrder = { "book", "wand", "incubator", "warmth", "pedestal" }
@@ -124,9 +168,26 @@ function Config.upgradeCost(key: string, level: number): number
 	return math.floor(u.baseCost * u.growth ^ level)
 end
 
-function Config.creatureIncome(id: string, shiny: boolean?): number
+function Config.creatureIncome(id: string, shiny: boolean?, size: string?, mut: string?): number
 	local base = Config.Rarities[Config.Creatures[id].rarity].income
+	base *= Config.size(size).mult * Config.mutation(mut).mult
 	return if shiny then base * Config.ShinyMultiplier else base
+end
+
+-- Etiqueta corta de las variantes: "GIGANTE · ORO"
+function Config.variantTag(size: string?, mut: string?, shiny: boolean?): string
+	local parts = {}
+	local sz, mu = Config.size(size), Config.mutation(mut)
+	if sz.name ~= "" then
+		table.insert(parts, sz.name)
+	end
+	if mu.name ~= "" then
+		table.insert(parts, mu.name)
+	end
+	if shiny then
+		table.insert(parts, "BRILLANTE")
+	end
+	return table.concat(parts, " · ")
 end
 
 function Config.wandLuck(level: number): number

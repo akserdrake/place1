@@ -64,6 +64,29 @@ function Luck.creatureOfRarity(rarity: string): string
 	return Luck.pick(options)
 end
 
+-- Tamaño y mutación: se prueba de la más rara a la más común
+local function rollVariant(list: { Config.Variant }, luck: number): (string, number)
+	for i = #list, 2, -1 do
+		local p = math.min(0.6, list[i].chance * luck)
+		if Luck.chance(p) then
+			return list[i].key, p
+		end
+	end
+	local miss = 1
+	for i = 2, #list do
+		miss *= 1 - math.min(0.6, list[i].chance * luck)
+	end
+	return list[1].key, miss
+end
+
+function Luck.size(luck: number): (string, number)
+	return rollVariant(Config.Sizes, luck)
+end
+
+function Luck.mutation(luck: number): (string, number)
+	return rollVariant(Config.Mutations, luck)
+end
+
 function Luck.shiny(luck: number, bonus: number?): boolean
 	return Luck.chance(Config.ShinyBaseChance * luck * (bonus or 1))
 end

@@ -24,20 +24,25 @@ local function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, 
 	if neon then
 		p.Material = Enum.Material.Neon
 	else
-		p.Material = Enum.Material.SmoothPlastic
+		p.Material = Enum.Material.Plastic
 		for _, f in STUDS do
-			(p :: any)[f] = Enum.SurfaceType.Smooth
+			(p :: any)[f] = Enum.SurfaceType.Studs
 		end
 	end
 	p.Parent = parent
 	return p
 end
 
--- world: índice del mundo; scale: tamaño
-function EggModel.build(world: number, scale: number?): Model
+-- world: índice del mundo; scale: tamaño; mut: mutación (tiñe el huevo)
+function EggModel.build(world: number, scale: number?, mut: string?): Model
 	local s = scale or 1
 	local w = Config.Worlds[world] or Config.Worlds[1]
 	local base, accent = w.egg[1], w.egg[2]
+	local mv = Config.mutation(mut)
+	if mv.color then
+		base = mv.color
+		accent = mv.color:Lerp(Color3.new(1, 1, 1), 0.55)
+	end
 	local m = Instance.new("Model")
 	m.Name = "Egg"
 	local root = part(m, Vector3.one * 0.2, CFrame.new(), base)

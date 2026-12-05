@@ -1,8 +1,8 @@
 --!strict
 -- Lo que pasa en el mundo, en el cliente:
---   · Aura de mago (círculos de runas) alrededor de quien lee el Grimorio.
---   · Prompts del Grimorio y de tus incubadoras, y cuenta atrás de los huevos.
---   · Animación (Idle) de las criaturas voxel de los pedestales.
+--   · Aura de mago alrededor de quien lee el Grimorio (anillos de luz suaves, no cubos).
+--   · Huevos en el suelo de tu recinto: cuenta atrás y "Abrir huevo" cuando están listos.
+--   · Las criaturas del prado pasean (caminan, se paran, miran) con su animación.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -12,14 +12,15 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local ModelAnimator = require(ReplicatedStorage.Shared.ModelAnimator)
-local Reveal = require(script.Parent.Reveal)
+local Hatch = require(script.Parent.Hatch)
 
 local World = {}
 
 local player = Players.LocalPlayer
 local AURA = Color3.fromHex("ff9a1f")
 local AURA_HOT = Color3.fromHex("ffe600")
-local MONT = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Heavy)
+local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
+local MEADOW = { -26, 26, -6, 30 } -- zona del prado en coordenadas locales del recinto
 
 local onToast: ((string, Color3?) -> ())? = nil
 function World.setToast(fn: (string, Color3?) -> ())
@@ -37,50 +38,77 @@ local function new(class: string, props: { [string]: any }, parent: Instance?): 
 	return o
 end
 
-local function glowPart(parent: Instance, size: Vector3, color: Color3): Part
-	return new("Part", {
-		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
-		Material = Enum.Material.Neon, Color = color, Size = size,
-	}, parent)
-end
-
 ----------------------------------------------------------------------
--- Aura de mago (tipo mandala de runas): 3 anillos que giran
+-- Aura de mago: anillos hechos con haces de luz (Beams) curvados, partículas y luz
 ----------------------------------------------------------------------
-type Ring = { parts: { BasePart }, radius: number, speed: number, offset: CFrame, phase: number }
-type Aura = { folder: Folder, rings: { Ring }, pulse: number }
+type Aura = { folder: Folder, anchor: Part, rings: { { holder: Attachment, speed: number, base: CFrame } }, pulse: number, light: PointLight, sparks: ParticleEmitter }
 local auras: { [Player]: Aura } = {}
 
-local function makeRing(folder: Folder, n: number, radius: number, seg: Vector3, color: Color3, speed: number, offset: CFrame): Ring
-	local parts = {}
-	for _ = 1, n do
-		table.insert(parts, glowPart(folder, seg, color))
+-- Un anillo = 8 arcos de Beam entre 8 attachments (curvas bezier ~ círculo perfecto)
+local function beamRing(anchor: BasePart, radius: number, width: number, color: Color3)
+	local n = 8
+	local k = 4 / 3 * math.tan(math.pi / (2 * n)) * radius
+	local atts = {}
+	for i = 0, n - 1 do
+		local a = i / n * math.pi * 2
+		-- eje X del attachment = tangente del círculo
+		local pos = Vector3.new(math.cos(a) * radius, 0, math.sin(a) * radius)
+		local tangent = Vector3.new(-math.sin(a), 0, math.cos(a))
+		local att = new("Attachment", { CFrame = CFrame.fromMatrix(pos, tangent, Vector3.yAxis) }, anchor)
+		att:SetAttribute("Base", att.CFrame)
+		table.insert(atts, att)
 	end
-	return { parts = parts, radius = radius, speed = speed, offset = offset, phase = 0 }
+	for i = 1, n do
+		local a0, a1 = atts[i], atts[(i % n) + 1]
+		new("Beam", {
+			Attachment0 = a0, Attachment1 = a1,
+			CurveSize0 = k, CurveSize1 = -k,
+			Width0 = width, Width1 = width,
+			Segments = 12,
+			FaceCamera = true,
+			LightEmission = 1,
+			LightInfluence = 0,
+			Color = ColorSequence.new(color),
+			Transparency = NumberSequence.new(0.15),
+			Texture = "rbxasset://textures/particles/sparkles_main.dds",
+			TextureMode = Enum.TextureMode.Wrap,
+			TextureLength = 2,
+			TextureSpeed = 1.5,
+		}, a0)
+	end
 end
 
 local function buildAura(p: Player): Aura
 	local folder = new("Folder", { Name = "Aura_" .. p.Name }, workspace)
-	local rings = {
-		-- círculo grande en el suelo
-		makeRing(folder, 36, 6.5, Vector3.new(1.1, 0.15, 0.35), AURA, 0.6, CFrame.new(0, -2.9, 0)),
-		makeRing(folder, 24, 4.6, Vector3.new(0.9, 0.15, 0.3), AURA_HOT, -0.9, CFrame.new(0, -2.85, 0)),
-		-- círculo vertical delante de las manos
-		makeRing(folder, 20, 2.2, Vector3.new(0.6, 0.12, 0.25), AURA, 1.8, CFrame.new(0, 0.2, -2.4) * CFrame.Angles(math.rad(90), 0, 0)),
+	local anchor = new("Part", {
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+		Transparency = 1, Size = Vector3.one * 0.2,
+	}, folder)
+	local rings = {}
+	local specs = {
+		{ r = 6.5, w = 0.5, c = AURA, speed = 0.7, base = CFrame.new(0, -2.8, 0) },
+		{ r = 4.6, w = 0.35, c = AURA_HOT, speed = -1.1, base = CFrame.new(0, -2.75, 0) },
+		{ r = 2.3, w = 0.3, c = AURA_HOT, speed = 2, base = CFrame.new(0, 0.3, -2.4) * CFrame.Angles(math.rad(90), 0, 0) },
+		{ r = 3.2, w = 0.25, c = AURA, speed = 1.3, base = CFrame.new(0, 1, 0) * CFrame.Angles(math.rad(70), 0, math.rad(20)) },
 	}
-	-- chispas
-	local holder = glowPart(folder, Vector3.one * 0.2, AURA)
-	holder.Transparency = 1
-	holder.Name = "Sparks"
-	local att = new("Attachment", {}, holder)
-	new("ParticleEmitter", {
-		Rate = 18, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(2, 4),
-		SpreadAngle = Vector2.new(180, 30), LightEmission = 1,
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) }),
-		Color = ColorSequence.new(AURA_HOT, AURA), Acceleration = Vector3.new(0, 6, 0),
-	}, att)
-	new("PointLight", { Color = AURA, Range = 16, Brightness = 2 }, holder)
-	return { folder = folder, rings = rings, pulse = 0 }
+	for i, sp in specs do
+		local sub = new("Part", {
+			Name = "R" .. i, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+			Transparency = 1, Size = Vector3.one * 0.2,
+		}, folder)
+		beamRing(sub, sp.r, sp.w, sp.c)
+		table.insert(rings, { holder = sub :: any, speed = sp.speed, base = sp.base })
+	end
+	local sparks = new("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/sparkles_main.dds",
+		Rate = 22, Lifetime = NumberRange.new(0.8, 1.6), Speed = NumberRange.new(2, 5),
+		SpreadAngle = Vector2.new(180, 40), LightEmission = 1,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) }),
+		Color = ColorSequence.new(AURA_HOT, AURA), Acceleration = Vector3.new(0, 7, 0),
+		Shape = Enum.ParticleEmitterShape.Disc, ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
+	}, anchor)
+	local l = new("PointLight", { Color = AURA, Range = 18, Brightness = 2 }, anchor)
+	return { folder = folder, anchor = anchor, rings = rings, pulse = 0, light = l, sparks = sparks }
 end
 
 local function updateAuras(dt: number)
@@ -95,19 +123,35 @@ local function updateAuras(dt: number)
 				auras[p] = aura
 			end
 			local a = aura :: Aura
-			a.pulse = math.max(0, a.pulse - dt * 3)
+			a.pulse = math.max(0, a.pulse - dt * 2.5)
+			local mult = (p:GetAttribute("ManaMult") :: number?) or 1
+			local heat = math.clamp((mult - 1) / 10, 0, 1)
 			local base = CFrame.new(root.Position) * CFrame.Angles(0, select(2, root.CFrame:ToEulerAnglesYXZ()), 0)
-			for _, ring in a.rings do
-				ring.phase += dt * ring.speed
-				local n = #ring.parts
-				local r = ring.radius * (1 + a.pulse * 0.25)
-				for k, part in ring.parts do
-					local ang = ring.phase + k / n * math.pi * 2
-					part.CFrame = base * ring.offset * CFrame.Angles(0, -ang, 0) * CFrame.new(r, 0, 0) * CFrame.Angles(0, math.pi / 2, 0)
-					part.Color = AURA:Lerp(AURA_HOT, a.pulse)
+			local t = os.clock()
+			local sc = 1 + a.pulse * 0.35 + heat * 0.25
+			for i, ring in a.rings do
+				local part = ring.holder :: any
+				part.CFrame = base * ring.base * CFrame.Angles(0, t * ring.speed * (1 + heat * 2), 0)
+				-- crecer con el pulso: mover los attachments
+				for _, att in part:GetChildren() do
+					if att:IsA("Attachment") and att:GetAttribute("Base") then
+						local b = att:GetAttribute("Base") :: CFrame
+						att.CFrame = CFrame.fromMatrix(b.Position * sc, b.XVector, b.YVector)
+						for _, bm in att:GetChildren() do
+							if bm:IsA("Beam") then
+								bm.Color = ColorSequence.new(AURA:Lerp(AURA_HOT, math.max(a.pulse, heat)))
+								local k = 4 / 3 * math.tan(math.pi / 16) * b.Position.Magnitude * sc
+								bm.CurveSize0 = k
+								bm.CurveSize1 = -k
+							end
+						end
+					end
 				end
+				local _ = i
 			end
-			(a.folder:FindFirstChild("Sparks") :: BasePart).CFrame = base * CFrame.new(0, -2, 0)
+			a.anchor.CFrame = base * CFrame.new(0, -2.6, 0)
+			a.sparks.Rate = 22 + heat * 80
+			a.light.Brightness = 2 + a.pulse * 4 + heat * 3
 		elseif aura then
 			aura.folder:Destroy()
 			auras[p] = nil
@@ -152,7 +196,6 @@ local function setupBook()
 		RequiresLineOfSight = false,
 	}, pages)
 	;(bookPrompt :: ProximityPrompt).Triggered:Connect(World.startReading)
-	-- el libro flota y gira un poco
 	local base = book:GetPivot()
 	RunService.RenderStepped:Connect(function()
 		local t = os.clock()
@@ -164,29 +207,33 @@ local function setupBook()
 end
 
 ----------------------------------------------------------------------
--- Incubadoras propias: cuenta atrás y abrir huevo
+-- Huevos de tu recinto (en el suelo)
 ----------------------------------------------------------------------
 local hatching = false
 
 local function myPlot(): Model?
 	local idx = player:GetAttribute("PlotIndex")
 	local map = workspace:FindFirstChild("Map")
-	return map and idx and (map :: any).Plots:FindFirstChild("Plot" .. tostring(idx))
+	local plots = map and map:FindFirstChild("Plots")
+	return plots and idx and plots:FindFirstChild("Plot" .. tostring(idx)) :: Model?
 end
 
 function World.myPlot(): Model?
 	return myPlot()
 end
 
-local function hatch(inc: Model)
-	local uid = inc:GetAttribute("EggUid")
+local function hatch(egg: Model)
+	local uid = egg:GetAttribute("EggUid")
 	if hatching or not uid then
 		return
 	end
 	hatching = true
+	local cf = egg:GetPivot()
+	local plot = myPlot()
+	local inside = if plot and plot.PrimaryPart then (plot.PrimaryPart :: BasePart).Position else nil
 	local res = Remotes.func("Hatch"):InvokeServer(uid)
 	if res and res.ok then
-		Reveal.egg(res.id, res.shiny, res.world, res.odds)
+		Hatch.play(cf, res, inside)
 		if res.stored == false and onToast then
 			onToast("Inventario lleno: vendida automáticamente")
 		end
@@ -195,125 +242,199 @@ local function hatch(inc: Model)
 	end
 	hatching = false
 end
+World.hatch = hatch
 
--- Billboard y prompt de cada incubadora de tu recinto
-local incUI: { [Model]: { bb: BillboardGui, label: TextLabel, prompt: ProximityPrompt } } = {}
+type EggUI = { bb: BillboardGui, label: TextLabel, prompt: ProximityPrompt, ring: Part? }
+local eggUI: { [Model]: EggUI } = {}
 
-local function ensureIncUI(inc: Model)
-	if incUI[inc] then
-		return incUI[inc]
+local function ensureEggUI(egg: Model): EggUI
+	local ui = eggUI[egg]
+	if ui then
+		return ui
 	end
-	local pad = inc.PrimaryPart :: BasePart
+	local root = egg.PrimaryPart :: BasePart
+	local h = (egg:GetAttribute("Height") :: number?) or 6
 	local bb = new("BillboardGui", {
-		Size = UDim2.fromOffset(160, 44),
-		StudsOffsetWorldSpace = Vector3.new(0, 9, 0),
+		Size = UDim2.fromOffset(150, 46),
+		StudsOffsetWorldSpace = Vector3.new(0, h + 2.5, 0),
 		AlwaysOnTop = true,
-		MaxDistance = 80,
+		MaxDistance = 90,
 		LightInfluence = 0,
-	}, pad)
+	}, root)
 	local label = new("TextLabel", {
 		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextScaled = true,
-		FontFace = MONT, TextColor3 = Color3.new(1, 1, 1), Text = "",
+		FontFace = FONT, TextColor3 = Color3.new(1, 1, 1), Text = "",
 	}, bb)
-	new("UIStroke", { Thickness = 3.7, LineJoinMode = Enum.LineJoinMode.Bevel }, label)
+	new("UIStroke", { Thickness = 3 }, label)
 	local prompt = new("ProximityPrompt", {
 		ActionText = "Abrir huevo",
-		ObjectText = "Incubadora",
+		ObjectText = "¡Listo!",
 		KeyboardKeyCode = Enum.KeyCode.E,
-		HoldDuration = 0.4,
-		MaxActivationDistance = 10,
+		HoldDuration = 0.25,
+		MaxActivationDistance = 12,
 		RequiresLineOfSight = false,
 		Enabled = false,
-	}, pad)
+		Style = Enum.ProximityPromptStyle.Default,
+	}, root)
 	prompt.Triggered:Connect(function()
-		hatch(inc)
+		hatch(egg)
 	end)
-	incUI[inc] = { bb = bb, label = label, prompt = prompt }
-	return incUI[inc]
+	ui = { bb = bb, label = label, prompt = prompt }
+	eggUI[egg] = ui :: EggUI
+	return ui :: EggUI
 end
 
--- Devuelve el huevo listo más cercano (para la guía) y cuántos hay
-function World.readyEggs(): (number, BasePart?)
+-- Huevos listos de tu recinto (para la guía y el botón de acción)
+function World.readyEggs(): (number, Model?)
 	local plot = myPlot()
-	if not plot then
+	local folder = plot and plot:FindFirstChild("Eggs")
+	if not folder then
 		return 0, nil
 	end
 	local n, first = 0, nil
 	local now = workspace:GetServerTimeNow()
-	for _, inc in (plot :: any).Incubators:GetChildren() do
-		local readyAt = inc:GetAttribute("ReadyAt")
+	for _, egg in folder:GetChildren() do
+		local readyAt = egg:GetAttribute("ReadyAt")
 		if readyAt and now >= readyAt then
 			n += 1
-			first = first or inc.PrimaryPart
+			first = first or egg
 		end
 	end
 	return n, first
 end
 
-local function updateIncubators()
+-- Huevo listo más cercano a ti (a menos de 14 studs)
+function World.nearReadyEgg(): Model?
 	local plot = myPlot()
-	if not plot then
+	local folder = plot and plot:FindFirstChild("Eggs")
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not folder or not root then
+		return nil
+	end
+	local best, bestD = nil, 14
+	local now = workspace:GetServerTimeNow()
+	for _, egg in folder:GetChildren() do
+		local readyAt = egg:GetAttribute("ReadyAt")
+		if readyAt and now >= readyAt and egg:IsA("Model") then
+			local d = (egg:GetPivot().Position - root.Position).Magnitude
+			if d < bestD then
+				best, bestD = egg, d
+			end
+		end
+	end
+	return best
+end
+
+local function updateEggs()
+	for egg, ui in eggUI do
+		if not egg.Parent then
+			eggUI[egg] = nil
+		end
+	end
+	local plot = myPlot()
+	local folder = plot and plot:FindFirstChild("Eggs")
+	if not folder then
 		return
 	end
 	local now = workspace:GetServerTimeNow()
-	for _, inc in (plot :: any).Incubators:GetChildren() do
-		local ui = ensureIncUI(inc)
-		local readyAt = inc:GetAttribute("ReadyAt") :: number?
-		if readyAt then
+	local t = os.clock()
+	for _, egg in folder:GetChildren() do
+		if egg:IsA("Model") and egg.PrimaryPart then
+			local ui = ensureEggUI(egg)
+			local readyAt = (egg:GetAttribute("ReadyAt") :: number?) or 0
 			local left = readyAt - now
-			local egg = inc:FindFirstChild("Egg") :: Model?
+			local base = egg:GetAttribute("BaseCF") :: CFrame?
+			if not base then
+				base = egg:GetPivot()
+				egg:SetAttribute("BaseCF", base)
+			end
 			if left <= 0 then
-				ui.label.Text = "¡LISTO!"
+				ui.label.Text = "¡LISTO! 🥚"
 				ui.label.TextColor3 = Color3.fromHex("8cff00")
 				ui.prompt.Enabled = true
 				-- el huevo listo se mueve: quiere salir
-				if egg and egg.PrimaryPart then
-					local base = egg:GetAttribute("BaseCF") :: CFrame?
-					if not base then
-						base = egg:GetPivot()
-						egg:SetAttribute("BaseCF", base)
-					end
-					local t = os.clock()
-					egg:PivotTo((base :: CFrame) * CFrame.Angles(0, 0, math.sin(t * 14) * 0.12 * math.max(0, math.sin(t * 2))))
-				end
+				local k = math.max(0, math.sin(t * 2.2))
+				egg:PivotTo((base :: CFrame) * CFrame.Angles(math.sin(t * 15) * 0.1 * k, 0, math.sin(t * 13) * 0.12 * k))
 			else
-				ui.label.Text = "🥚 " .. Config.formatTime(left)
+				ui.label.Text = Config.formatTime(left)
 				ui.label.TextColor3 = Color3.new(1, 1, 1)
 				ui.prompt.Enabled = false
+				egg:PivotTo((base :: CFrame) * CFrame.new(0, math.sin(t * 1.5 + readyAt) * 0.08, 0))
 			end
-			ui.bb.Enabled = true
-		else
-			ui.bb.Enabled = false
-			ui.prompt.Enabled = false
 		end
 	end
 end
 
 ----------------------------------------------------------------------
--- Criaturas de los pedestales: animación Idle (solo las cercanas)
+-- Criaturas del prado: pasean y se paran (animación Walk / Idle)
 ----------------------------------------------------------------------
-local animators: { [Model]: any } = {}
+type Walker = { anim: any, state: string, target: Vector3?, wait: number, home: CFrame, hasWalk: boolean, speed: number }
+local walkers: { [Model]: Walker } = {}
+
+local function plotOf(model: Instance): Model?
+	local p = model.Parent
+	while p and not (p:IsA("Model") and p:GetAttribute("Index")) do
+		p = p.Parent
+	end
+	return p :: Model?
+end
+
+local function randomMeadowPoint(plot: Model): Vector3
+	local floor = plot.PrimaryPart :: BasePart
+	local x = MEADOW[1] + math.random() * (MEADOW[2] - MEADOW[1])
+	local z = MEADOW[3] + math.random() * (MEADOW[4] - MEADOW[3])
+	return (floor.CFrame * CFrame.new(x, 0.5, z)).Position
+end
 
 local function updateCreatures(dt: number)
-	local map = workspace:FindFirstChild("Map")
-	if not map then
-		return
-	end
 	local cam = workspace.CurrentCamera.CFrame.Position
-	for model, anim in animators do
+	for model, w in walkers do
 		if not model.Parent then
-			animators[model] = nil
-		elseif (model:GetPivot().Position - cam).Magnitude < 160 then
-			anim:Step(dt)
+			walkers[model] = nil
+			continue
+		end
+		local plot = plotOf(model)
+		local pivot = model:GetPivot()
+		local near = (pivot.Position - cam).Magnitude < 170
+		if w.state == "idle" then
+			w.wait -= dt
+			if w.wait <= 0 and plot then
+				w.target = randomMeadowPoint(plot)
+				w.state = "walk"
+				if w.hasWalk then
+					w.anim:Play("Walk", true, 0.2)
+				end
+			end
+		elseif w.state == "walk" and w.target then
+			local flat = Vector3.new(w.target.X, pivot.Position.Y, w.target.Z)
+			local d = flat - pivot.Position
+			if d.Magnitude < 0.8 then
+				w.state = "idle"
+				w.wait = 1.5 + math.random() * 4
+				w.anim:Play("Idle", true, 0.25)
+			else
+				-- girar suave hacia el destino y avanzar (los modelos miran hacia -Z)
+				local want = CFrame.lookAt(pivot.Position, flat)
+				local rot = pivot.Rotation:Lerp(want.Rotation, math.min(1, dt * 4))
+				local step = math.min(d.Magnitude, w.speed * dt)
+				model:PivotTo(CFrame.new(pivot.Position + rot.LookVector * step) * rot)
+			end
+		end
+		if near then
+			w.anim:Step(dt)
 		end
 	end
 end
 
 local function track(model: Instance)
-	if not model:IsA("Model") or not model:GetAttribute("CreatureId") or animators[model] then
+	if not model:IsA("Model") or not model:GetAttribute("CreatureId") or not model:GetAttribute("Display") or walkers[model] then
 		return
 	end
 	task.defer(function()
+		if not model:WaitForChild("Joints", 6) or not model.Parent then
+			return
+		end
 		local ok, anim = pcall(function()
 			local id = model:GetAttribute("CreatureId") :: string
 			local a = ModelAnimator.new(model, CreatureModel.data(id), CreatureModel.clips(id))
@@ -321,25 +442,42 @@ local function track(model: Instance)
 			a.Time = math.random() * 3
 			return a
 		end)
-		if ok then
-			animators[model :: Model] = anim
+		if ok and model.Parent then
+			local clips = CreatureModel.clips(model:GetAttribute("CreatureId") :: string)
+			local _, ext = model:GetBoundingBox()
+			walkers[model :: Model] = {
+				anim = anim, state = "idle", target = nil, wait = math.random() * 3,
+				home = model:GetPivot(), hasWalk = clips and clips.Walk ~= nil,
+				speed = 3 + math.min(ext.Y, 12) * 0.25,
+			}
 		end
 	end)
 end
 
 function World.init()
 	task.spawn(setupBook)
-	local map = workspace:WaitForChild("Map")
-	local plots = map:WaitForChild("Plots")
-	for _, d in plots:GetDescendants() do
-		track(d)
-	end
-	plots.DescendantAdded:Connect(track)
-	RunService.RenderStepped:Connect(function(dt)
-		updateAuras(dt)
-		updateIncubators()
-		updateCreatures(dt)
+	task.spawn(function()
+		local map = workspace:WaitForChild("Map")
+		local plots = map:WaitForChild("Plots")
+		for _, d in plots:GetDescendants() do
+			track(d)
+		end
+		plots.DescendantAdded:Connect(track)
 	end)
+	local warned = {}
+	local function safe(name: string, fn: (number) -> (), dt: number)
+		local ok, err = pcall(fn, dt)
+		if not ok and not warned[name] then
+			warned[name] = true
+			warn("[World] " .. name .. ": " .. tostring(err))
+		end
+	end
+	RunService.RenderStepped:Connect(function(dt)
+		safe("auras", updateAuras, dt)
+		safe("eggs", updateEggs :: any, dt)
+		safe("creatures", updateCreatures, dt)
+	end)
+	print("[World] listo")
 end
 
 return World
