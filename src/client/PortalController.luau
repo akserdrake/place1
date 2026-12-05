@@ -249,8 +249,9 @@ local function buildOverlay()
 	new("UISizeConstraint", { MaxSize = Vector2.new(800, 42) }, subTitle)
 	chanceLabel = label({ Size = UDim2.new(0.85, 0, 0, 36), Position = UDim2.fromScale(0.5, 0.78) })
 	new("UISizeConstraint", { MaxSize = Vector2.new(900, 36) }, chanceLabel)
-	oddsLabel = label({ Size = UDim2.new(0.6, 0, 0, 30), Position = UDim2.fromScale(0.5, 0.845), TextColor3 = Color3.fromRGB(190, 255, 190) })
-	new("UISizeConstraint", { MaxSize = Vector2.new(600, 30) }, oddsLabel)
+	-- la probabilidad: el titular grande de arriba
+	oddsLabel = label({ Size = UDim2.new(0.8, 0, 0, 62), Position = UDim2.fromScale(0.5, 0.09), TextColor3 = Color3.fromHex("ffe14a") })
+	new("UISizeConstraint", { MaxSize = Vector2.new(900, 62) }, oddsLabel)
 	tapLabel = label({ Size = UDim2.new(0.5, 0, 0, 22), Position = UDim2.fromScale(0.5, 0.93), TextColor3 = Color3.fromRGB(230, 230, 240) })
 	new("UISizeConstraint", { MaxSize = Vector2.new(400, 22) }, tapLabel)
 
@@ -737,6 +738,12 @@ local function summon(fl: Flight, result: { [string]: any })
 	local ground = spot + Vector3.new(0, 0.15, 0)
 	skip = false
 	vignette.Visible = true
+	if result.odds then
+		oddsLabel.Text = oddsText(result.odds)
+		oddsLabel.TextColor3 = Color3.fromHex("ffe14a")
+		oddsLabel.Visible = true
+		pop(oddsLabel, 0.3)
+	end
 
 	-- Cámara en órbita alrededor del círculo
 	local orbit = { a = math.rad(70), r = 30, h = 12, speed = 0.25, look = 3, rGoal = 30, hGoal = 12 }
@@ -1243,6 +1250,7 @@ end
 ----------------------------------------------------------------------
 local function cleanup(oldFov: number)
 	active = false
+	Fx.freeze(false)
 	Sounds.duck(1, 1.5)
 	skip = false
 	stopCamera()
@@ -1298,6 +1306,134 @@ local function run(result: { [string]: any })
 		end
 	end
 	cleanup(if oldFov > 1 then oldFov else 70)
+end
+
+----------------------------------------------------------------------
+-- Lanzar el hechizo: el jugador se planta mirando al portal, la cámara lo centra, saca la
+-- varita (la que tengas equipada), levanta el brazo y al soltar dispara la energía al portal.
+----------------------------------------------------------------------
+type Cast = { wand: Model?, tip: BasePart?, charge: ParticleEmitter?, raise: (number) -> (), conn: RBXScriptConnection? }
+local cast: Cast? = nil
+
+local function startCast()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local portal = workspace:FindFirstChild("Map") and (workspace :: any).Map:FindFirstChild("Portal")
+	local home = portal and (portal :: Model).PrimaryPart
+	if not char or not root or not home then
+		return
+	end
+	Fx.freeze(true)
+	local P = (home :: BasePart).Position
+	root.CFrame = CFrame.lookAt(root.Position, Vector3.new(P.X, root.Position.Y, P.Z))
+	-- cámara centrada en el jugador (por encima del hombro, con el portal al fondo)
+	camera.CameraType = Enum.CameraType.Scriptable
+	local camGoal = CFrame.lookAt((root.CFrame * CFrame.new(4.5, 3, 11)).Position, root.Position + Vector3.new(0, 1.8, 0) + root.CFrame.LookVector * 3)
+	tween(camera, 0.45, { CFrame = camGoal }, Enum.EasingStyle.Quart)
+	-- la varita en la mano derecha
+	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+	local data = State.data
+	local wcfg = Config.Wands[(data and data.wand) or 1] or Config.Wands[1]
+	local wand = new("Model", { Name = "CastWand" }, char)
+	local handle = part(wand, Vector3.new(0.35, 0.35, 2.6), CFrame.new(), Color3.fromHex("6b4428"), Enum.Material.Wood)
+	local tip = part(wand, Vector3.one * 0.6, CFrame.new(), wcfg.color, Enum.Material.Neon, Enum.PartType.Ball)
+	handle.Anchored = false
+	tip.Anchored = false
+	new("WeldConstraint", { Part0 = handle, Part1 = tip }, handle)
+	tip.CFrame = handle.CFrame * CFrame.new(0, 0, -1.4)
+	if hand then
+		local isR6 = hand.Name == "Right Arm"
+		handle.CFrame = (hand :: BasePart).CFrame * CFrame.new(0, if isR6 then -1 else -0.2, -0.9)
+		tip.CFrame = handle.CFrame * CFrame.new(0, 0, -1.4)
+		new("WeldConstraint", { Part0 = hand, Part1 = handle }, handle)
+	end
+	local charge = new("ParticleEmitter", {
+		Texture = Fx.SPARK, Rate = 30, Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(1, 3),
+		SpreadAngle = Vector2.new(180, 180), LightEmission = 0.8, Color = ColorSequence.new(WHITE, wcfg.color),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) }),
+	}, tip)
+	new("PointLight", { Color = wcfg.color, Range = 10, Brightness = 1.5 }, tip)
+	-- brazo derecho: girar el hombro (R15 o R6). Se fuerza cada frame tras las animaciones.
+	local joint: any = nil
+	local upper = char:FindFirstChild("RightUpperArm")
+	if upper then
+		joint = upper:FindFirstChild("RightShoulder")
+	elseif char:FindFirstChild("Torso") then
+		joint = (char :: any).Torso:FindFirstChild("Right Shoulder")
+	end
+	local isR6 = upper == nil
+	local lift = 0
+	local function raise(k: number)
+		lift = k
+	end
+	local conn = RunService.RenderStepped:Connect(function()
+		if joint and joint.Parent then
+			pcall(function()
+				joint.Transform = if isR6 then CFrame.Angles(0, 0, math.rad(130) * lift) else CFrame.Angles(math.rad(140) * lift, 0, 0)
+			end)
+		end
+	end)
+	local v = new("NumberValue", { Value = 0 })
+	v.Changed:Connect(raise)
+	tween(v, 0.35, { Value = 0.75 }, Enum.EasingStyle.Back)
+	task.delay(0.5, function()
+		v:Destroy()
+	end)
+	Sounds.play("swish", 0.6, 0.9)
+	cast = { wand = wand, tip = tip, charge = charge, raise = raise, conn = conn }
+end
+
+-- Dispara: el brazo da un golpe adelante y la energía vuela de la punta al portal
+local function fireCast(color: Color3)
+	if not cast or not cast.tip then
+		return
+	end
+	local c = cast :: Cast
+	local portal = (workspace :: any).Map:FindFirstChild("Portal")
+	local P = (portal :: Model).PrimaryPart.Position
+	local v = new("NumberValue", { Value = 0.75 })
+	v.Changed:Connect(c.raise)
+	tween(v, 0.12, { Value = 1.05 }, Enum.EasingStyle.Quad)
+	task.delay(0.3, function()
+		v:Destroy()
+	end)
+	Sounds.play("whoosh", 0.8, 1.2)
+	local from = (c.tip :: BasePart).Position
+	local folder = new("Folder", { Name = "CastFx" }, workspace)
+	local orb = Fx.ball(folder, from, 1.4, color:Lerp(WHITE, 0.4), Enum.Material.Neon)
+	local a0 = new("Attachment", { Position = Vector3.new(0, 0.6, 0) }, orb)
+	local a1 = new("Attachment", { Position = Vector3.new(0, -0.6, 0) }, orb)
+	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.3, LightEmission = 0.8, Color = ColorSequence.new(WHITE, color), Transparency = NumberSequence.new(0, 1), FaceCamera = true }, orb)
+	Fx.burst(folder, from, { WHITE, color }, 20, 12, 0.8)
+	local t0 = os.clock()
+	local dur = 0.45
+	while true do
+		local k = math.min(1, (os.clock() - t0) / dur)
+		local e = k * k
+		orb.CFrame = CFrame.new(from:Lerp(P, e) + Vector3.new(0, math.sin(k * math.pi) * 4, 0))
+		if k >= 1 then
+			break
+		end
+		RunService.RenderStepped:Wait()
+	end
+	Fx.shockwave(folder, P, color, 30, 0.5)
+	Sounds.play("boom", 0.5, 1.3)
+	task.delay(0.6, function()
+		folder:Destroy()
+	end)
+end
+
+local function endCast()
+	if cast then
+		local c = cast :: Cast
+		if c.conn then
+			c.conn:Disconnect()
+		end
+		if c.wand then
+			c.wand:Destroy()
+		end
+		cast = nil
+	end
 end
 
 ----------------------------------------------------------------------
@@ -1394,16 +1530,22 @@ local function conjure()
 		return
 	end
 	busy = true
+	startCast()
 	local charge = Remotes.func("Charge"):InvokeServer()
 	if charge then
 		runMeter(charge)
 	end
 	local result = Remotes.func("Conjure"):InvokeServer()
 	if result and result.ok then
-		meterResult(result)
+		task.spawn(meterResult, result)
+		fireCast(Config.Worlds[1].color)
 		run(result)
+		endCast()
 	else
 		meterGui.Visible = false
+		endCast()
+		camera.CameraType = Enum.CameraType.Custom
+		Fx.freeze(false)
 		if result and result.msg and onToast then
 			onToast(result.msg, Color3.fromRGB(150, 200, 255))
 		end

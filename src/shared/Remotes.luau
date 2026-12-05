@@ -24,6 +24,7 @@ local FUNCTIONS = {
 	"Unplace", -- guardar una criatura en la bolsa
 	"EquipBest", -- colocar las mejores criaturas
 	"Charge", -- empezar el medidor de fuerza antes de conjurar
+	"Wand", -- comprar / equipar una varita del catálogo
 }
 
 local folder: Folder

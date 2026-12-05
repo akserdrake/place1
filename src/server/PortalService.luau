@@ -83,7 +83,7 @@ local function onConjure(player: Player)
 	-- la fuerza del medidor multiplica la suerte (premia parar arriba del todo)
 	local power = meterValue(player)
 	local meterLuck = 1 + (Config.PowerMeter.maxLuck - 1) * power ^ 3
-	local luck = Config.wandLuck(data.upgrades.wand) * meterLuck
+	local luck = Config.wandLuck(data.wand) * meterLuck
 	local depth = PortalService.rollDepth(data.mana, luck)
 	local id = Luck.creatureFromWorld(depth, luck)
 	local egg = {

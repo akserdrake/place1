@@ -80,7 +80,7 @@ function Fx.ring(parent: Instance, cf: CFrame, radius: number, width: number, co
 			Color = ColorSequence.new(color), Transparency = NumberSequence.new(o.transparency or 0.05),
 			Texture = o.texture or SPARK, TextureMode = Enum.TextureMode.Wrap,
 			TextureLength = o.texLength or 2.5, TextureSpeed = o.texSpeed or 1.5,
-			Brightness = o.brightness or 2,
+			Brightness = o.brightness or 1,
 		}, atts[i])
 	end
 	anchor:SetAttribute("Radius", radius)
@@ -129,7 +129,7 @@ function Fx.line(parent: Instance, a: Vector3, b: Vector3, width: number, color:
 		FaceCamera = true, LightEmission = 1, LightInfluence = 0, Segments = 2,
 		Color = ColorSequence.new(color), Transparency = NumberSequence.new(o.transparency or 0),
 		Texture = o.texture or SPARK, TextureMode = Enum.TextureMode.Wrap, TextureLength = 3, TextureSpeed = o.texSpeed or 2,
-		Brightness = o.brightness or 2,
+		Brightness = o.brightness or 1,
 	}, anchor)
 	return anchor, beam
 end
@@ -242,6 +242,33 @@ function Fx.stopCamera()
 	Fx.cam.shake = 0
 	Fx.cam.roll = 0
 	camera.CameraType = Enum.CameraType.Custom
+end
+
+-- Congela al jugador durante las cinemáticas (no se mueve hasta que acaban)
+local controls: any = nil
+function Fx.freeze(on: boolean)
+	pcall(function()
+		if not controls then
+			local ps = game:GetService("Players").LocalPlayer:FindFirstChild("PlayerScripts")
+			local mod = ps and ps:FindFirstChild("PlayerModule")
+			if mod then
+				controls = (require(mod :: ModuleScript) :: any):GetControls()
+			end
+		end
+		if controls then
+			if on then
+				controls:Disable()
+			else
+				controls:Enable()
+			end
+		end
+	end)
+	local char = game:GetService("Players").LocalPlayer.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.WalkSpeed = if on then 0 else 16
+		hum.JumpPower = if on then 0 else 50
+	end
 end
 
 function Fx.shake(amount: number)

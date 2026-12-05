@@ -22,5 +22,5 @@ World.init()
 UI.init()
 
 Remotes.event("Announce").OnClientEvent:Connect(function(info)
-	Reveal.announce(info.player, info.id, info.shiny, Config.variantTag(info.size, info.mut, false))
+	Reveal.announce(info.player, info.id, info.shiny, Config.variantTag(info.size, info.mut, false, info.ench))
 end)

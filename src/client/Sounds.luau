@@ -8,12 +8,13 @@
 --   · en la revelación: la música baja, zumbido de suspense, tic por letra, campana y destello
 
 local SoundService = game:GetService("SoundService")
+local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
 local TweenService = game:GetService("TweenService")
 
 local Sounds = {}
 
 local IDS = {
-	music = { 9039448281, 9042729441 }, -- APM: "Sparkling Clean", "Suntime"
+	music = {}, -- se rellena con Config.MusicId (APM "Fun and Games")
 	whoosh = 9120733267, -- subida de aire (entrar al portal, transiciones)
 	swish = 9126046056, -- golpe de aire corto
 	wind = 9114239378, -- ráfaga larga (vuelo)
@@ -97,7 +98,7 @@ end
 function Sounds.init()
 	-- lista de música que se repite
 	task.spawn(function()
-		local list = IDS.music :: { number }
+		local list = { Config.MusicId }
 		local i = 1
 		while true do
 			local s = make(list[i], musicGroup, 0.8)

@@ -87,6 +87,10 @@ function Luck.mutation(luck: number): (string, number)
 	return rollVariant(Config.Mutations, luck)
 end
 
+function Luck.enchant(luck: number): (string, number)
+	return rollVariant(Config.Enchants, luck)
+end
+
 function Luck.shiny(luck: number, bonus: number?): boolean
 	return Luck.chance(Config.ShinyBaseChance * luck * (bonus or 1))
 end

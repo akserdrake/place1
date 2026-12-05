@@ -1,9 +1,9 @@
 --!strict
--- Abrir un huevo, en el mundo (como en los juegos de prado): la cámara baja junto al huevo,
--- el huevo tiembla cada vez más y brilla, estalla en pedazos y la criatura aparece como una
--- SILUETA negra mientras su nombre se descubre letra a letra. Al completarse toma color y
--- luego van saliendo sus variantes: el TAMAÑO la hace crecer de golpe (con temblor) y la
--- MUTACIÓN la tiñe. Todo escala con la rareza y lo improbable de la tirada.
+-- Abrir un huevo en su PROPIO ESCENARIO (como otra pantalla): la cámara corta a un escenario
+-- con fondo del color de la rareza, el huevo (con sus multiplicadores ya visibles) tiembla cada
+-- vez más y estalla; la criatura sale como silueta mientras su nombre aparece letra a letra y
+-- toma color. Después, la RULETA DEL ENCANTAMIENTO: puede tocarte x2, x3, x4, x7, x10, x25, x50.
+-- La probabilidad es el titular grande de arriba. El jugador no se puede mover mientras dura.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -24,6 +24,7 @@ local camera = workspace.CurrentCamera
 local new, tween = Fx.new, Fx.tween
 local WHITE = Color3.new(1, 1, 1)
 local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Bold)
+local STAGE = Vector3.new(0, 6000, 0) -- lejos de todo (los mundos del portal están a 3000)
 
 local gui: ScreenGui
 local busy = false
@@ -36,32 +37,28 @@ local function swait(t: number)
 	end
 end
 
-local function levelOf(res: { [string]: any }): number
-	local order = Config.Rarities[Config.Creatures[res.id].rarity].order
-	local o = res.odds or 1
-	local oddsTier = if o < 1 / 10000 then 6 elseif o < 1 / 1000 then 5 elseif o < 1 / 150 then 4 elseif o < 1 / 25 then 3 else 1
-	local lvl = math.max(order, oddsTier)
-	if res.shiny then
-		lvl += 1
-	end
-	if Config.size(res.size).mult >= 6 or Config.mutation(res.mut).mult >= 8 then
-		lvl += 1
-	end
-	return math.clamp(lvl, 1, 7)
-end
-
 local function oddsText(odds: number?): string
 	if not odds then
 		return ""
 	end
 	if odds >= 0.5 then
-		return string.format("Probabilidad: %d %%", math.floor(odds * 100 + 0.5))
+		return string.format("%d %%", math.floor(odds * 100 + 0.5))
 	end
-	return "Probabilidad: 1 entre " .. Config.formatNumber(math.max(1, math.floor(1 / odds + 0.5)))
+	return "1 entre " .. Config.formatNumber(math.max(1, math.floor(1 / odds + 0.5)))
+end
+
+-- Nivel de espectáculo según rareza, multiplicadores totales y lo improbable de la tirada
+local function levelOf(res: { [string]: any }, ench: string?): number
+	local order = Config.Rarities[Config.Creatures[res.id].rarity].order
+	local o = res.odds or 1
+	local oddsTier = if o < 1 / 100000 then 7 elseif o < 1 / 10000 then 6 elseif o < 1 / 1000 then 5 elseif o < 1 / 150 then 4 elseif o < 1 / 25 then 3 else 1
+	local m = Config.totalMult(res.size, res.mut, ench, res.shiny)
+	local multTier = if m >= 500 then 7 elseif m >= 100 then 6 elseif m >= 25 then 5 elseif m >= 7 then 4 elseif m >= 3 then 3 else 1
+	return math.clamp(math.max(order, oddsTier, multTier), 1, 7)
 end
 
 ----------------------------------------------------------------------
--- Interfaz (texto grande abajo, como en el vídeo de referencia)
+-- Interfaz
 ----------------------------------------------------------------------
 local function label(props: { [string]: any }): TextLabel
 	local l = new("TextLabel", {
@@ -82,47 +79,53 @@ local function pop(l: GuiObject, from: number, t: number?)
 end
 
 local flash: Frame
-local edges: Frame
+local oddsL: TextLabel
+local oddsSub: TextLabel
+local tagL: TextLabel
+local rarityL: TextLabel
 local nameL: TextLabel
 local incomeL: TextLabel
-local rarityL: TextLabel
-local tagL: TextLabel
-local oddsL: TextLabel
 local tapL: TextLabel
-
-local function setEdges(color: Color3, strength: number)
-	for _, e in edges:GetChildren() do
-		if e:IsA("Frame") then
-			e.BackgroundColor3 = color
-			local g = e:FindFirstChildOfClass("UIGradient") :: UIGradient
-			g.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1 - strength), NumberSequenceKeypoint.new(0.2, 1),
-				NumberSequenceKeypoint.new(0.8, 1), NumberSequenceKeypoint.new(1, 1 - strength),
-			})
-		end
-	end
-end
+local reel: Frame
+local reelText: TextLabel
+local reelTitle: TextLabel
 
 local function buildGui()
 	gui = new("ScreenGui", { Name = "Hatch", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 40, Enabled = false }, player:WaitForChild("PlayerGui"))
-	edges = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 5 }, gui)
-	for _, rot in { 0, 90 } do
-		local e = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 5 }, edges)
-		new("UIGradient", { Rotation = rot }, e)
-	end
 	flash = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 50 }, gui)
-	tagL = label({ Size = UDim2.new(0.9, 0, 0, 60), Position = UDim2.fromScale(0.5, 0.17) })
-	new("UISizeConstraint", { MaxSize = Vector2.new(900, 60) }, tagL)
+	-- LA PROBABILIDAD, en grande arriba
+	oddsSub = label({ Size = UDim2.new(0.5, 0, 0, 26), Position = UDim2.fromScale(0.5, 0.06), Text = "PROBABILIDAD" })
+	new("UISizeConstraint", { MaxSize = Vector2.new(400, 26) }, oddsSub)
+	oddsL = label({ Size = UDim2.new(0.8, 0, 0, 70), Position = UDim2.fromScale(0.5, 0.13), TextColor3 = Color3.fromHex("ffe14a") })
+	new("UISizeConstraint", { MaxSize = Vector2.new(900, 70) }, oddsL)
+	tagL = label({ Size = UDim2.new(0.8, 0, 0, 34), Position = UDim2.fromScale(0.5, 0.21) })
+	new("UISizeConstraint", { MaxSize = Vector2.new(800, 34) }, tagL)
 	rarityL = label({ Size = UDim2.new(0.6, 0, 0, 34), Position = UDim2.fromScale(0.5, 0.71) })
 	new("UISizeConstraint", { MaxSize = Vector2.new(500, 34) }, rarityL)
-	nameL = label({ Size = UDim2.new(0.9, 0, 0, 74), Position = UDim2.fromScale(0.5, 0.79) })
-	new("UISizeConstraint", { MaxSize = Vector2.new(900, 74) }, nameL)
-	incomeL = label({ Size = UDim2.new(0.6, 0, 0, 40), Position = UDim2.fromScale(0.5, 0.865), TextColor3 = Color3.fromHex("8cff6a") })
+	nameL = label({ Size = UDim2.new(0.9, 0, 0, 70), Position = UDim2.fromScale(0.5, 0.78) })
+	new("UISizeConstraint", { MaxSize = Vector2.new(900, 70) }, nameL)
+	incomeL = label({ Size = UDim2.new(0.6, 0, 0, 40), Position = UDim2.fromScale(0.5, 0.86), TextColor3 = Color3.fromHex("8cff6a") })
 	new("UISizeConstraint", { MaxSize = Vector2.new(600, 40) }, incomeL)
-	oddsL = label({ Size = UDim2.new(0.6, 0, 0, 24), Position = UDim2.fromScale(0.5, 0.915) })
-	new("UISizeConstraint", { MaxSize = Vector2.new(500, 24) }, oddsL)
-	tapL = label({ Size = UDim2.new(0.5, 0, 0, 20), Position = UDim2.fromScale(0.5, 0.955), TextColor3 = Color3.fromRGB(220, 220, 230) })
+	tapL = label({ Size = UDim2.new(0.5, 0, 0, 20), Position = UDim2.fromScale(0.5, 0.95), TextColor3 = Color3.fromRGB(220, 220, 230) })
 	new("UISizeConstraint", { MaxSize = Vector2.new(400, 20) }, tapL)
+	-- ruleta del encantamiento (a la derecha)
+	reel = new("Frame", {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -40, 0.45, 0), Size = UDim2.fromOffset(280, 150),
+		BackgroundColor3 = Color3.fromHex("1c1e2e"), Visible = false, ZIndex = 20,
+	}, gui)
+	new("UICorner", { CornerRadius = UDim.new(0, 16) }, reel)
+	new("UIStroke", { Thickness = 4, Color = Color3.new(0, 0, 0) }, reel)
+	new("UIGradient", { Color = ColorSequence.new(Color3.fromHex("3a2a66"), Color3.fromHex("1c1e2e")), Rotation = 90 }, reel)
+	reelTitle = new("TextLabel", { Size = UDim2.new(1, -20, 0, 30), Position = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = Color3.fromHex("d6b8ff"), Text = "✨ ENCANTAMIENTO", ZIndex = 21 }, reel)
+	new("UIStroke", { Thickness = 2.5 }, reelTitle)
+	reelText = new("TextLabel", { Size = UDim2.new(1, -20, 0, 80), Position = UDim2.fromOffset(10, 52), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = WHITE, Text = "", ZIndex = 21 }, reel)
+	new("UIStroke", { Thickness = 4 }, reelText)
+	local fit = new("UIScale", {}, reel)
+	local function doFit()
+		fit.Scale = math.clamp(camera.ViewportSize.Y / 900, 0.6, 1.1)
+	end
+	doFit()
+	camera:GetPropertyChangedSignal("ViewportSize"):Connect(doFit)
 end
 
 local function doFlash(t: number, color: Color3?)
@@ -132,7 +135,80 @@ local function doFlash(t: number, color: Color3?)
 end
 
 ----------------------------------------------------------------------
--- Modelo: colores originales / silueta
+-- El escenario (se construye una vez)
+----------------------------------------------------------------------
+type Stage = { folder: Folder, panels: { BasePart }, floor: BasePart, rays: { Beam }, motes: ParticleEmitter, light: PointLight }
+local stage: Stage
+
+local function buildStage()
+	local folder = new("Folder", { Name = "HatchStage" }, workspace)
+	local function part(size: Vector3, cf: CFrame, color: Color3, mat: Enum.Material?, shape: Enum.PartType?): Part
+		local p = new("Part", {
+			Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false,
+			Size = size, CFrame = cf, Color = color, Material = mat or Enum.Material.SmoothPlastic,
+		}, folder)
+		if shape then
+			p.Shape = shape
+		end
+		return p
+	end
+	-- suelo: tarima redonda con borde dorado
+	local floor = part(Vector3.new(2, 40, 40), CFrame.new(STAGE + Vector3.new(0, -1, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromHex("2a2440"), Enum.Material.Plastic, Enum.PartType.Cylinder)
+	part(Vector3.new(1.4, 14, 14), CFrame.new(STAGE + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromHex("ffd23a"), Enum.Material.Plastic, Enum.PartType.Cylinder)
+	part(Vector3.new(1.6, 11.5, 11.5), CFrame.new(STAGE + Vector3.new(0, 0.3, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color3.fromHex("3a3458"), Enum.Material.Plastic, Enum.PartType.Cylinder)
+	-- fondo: media cúpula de paneles detrás del huevo (se tiñe con la rareza)
+	local panels = {}
+	for k = 0, 22 do
+		local a = math.rad(-110 + k * (220 / 22))
+		local pos = STAGE + Vector3.new(math.sin(a) * 70, 30, -math.cos(a) * 70)
+		table.insert(panels, part(Vector3.new(21, 90, 2), CFrame.lookAt(pos, Vector3.new(STAGE.X, pos.Y, STAGE.Z)), Color3.fromHex("3a2a66")))
+	end
+	part(Vector3.new(220, 2, 160), CFrame.new(STAGE + Vector3.new(0, -2.2, -40)), Color3.fromHex("1a1530"))
+	-- rayos de luz detrás (abanico) que giran
+	local center = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, CFrame = CFrame.new(STAGE + Vector3.new(0, 6, -50)) }, folder)
+	local c0 = new("Attachment", {}, center)
+	local rays = {}
+	for k = 1, 12 do
+		local a = k / 12 * math.pi * 2
+		local tip = new("Attachment", { Position = Vector3.new(math.cos(a) * 80, math.sin(a) * 80, 0) }, center)
+		table.insert(rays, new("Beam", {
+			Attachment0 = c0, Attachment1 = tip, Width0 = 2, Width1 = 26, FaceCamera = false, LightEmission = 0.6,
+			LightInfluence = 0, Segments = 1, Color = ColorSequence.new(WHITE), Transparency = NumberSequence.new(0.55, 1),
+		}, center))
+	end
+	-- motas flotando
+	local moteHolder = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(60, 30, 20), CFrame = CFrame.new(STAGE + Vector3.new(0, 12, -20)) }, folder)
+	local motes = new("ParticleEmitter", {
+		Texture = Fx.SPARK, Rate = 25, Lifetime = NumberRange.new(3, 5), Speed = NumberRange.new(0.5, 1.5),
+		SpreadAngle = Vector2.new(180, 180), Shape = Enum.ParticleEmitterShape.Box, LightEmission = 0.6,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.6), NumberSequenceKeypoint.new(1, 0) }),
+	}, moteHolder)
+	local light = new("PointLight", { Range = 40, Brightness = 1.5, Color = WHITE }, new("Part", {
+		Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one,
+		CFrame = CFrame.new(STAGE + Vector3.new(0, 14, 12)),
+	}, folder))
+	stage = { folder = folder, panels = panels, floor = floor, rays = rays, motes = motes, light = light }
+	RunService.RenderStepped:Connect(function(dt)
+		if busy then
+			center.CFrame = center.CFrame * CFrame.Angles(0, 0, dt * 0.25)
+		end
+	end)
+end
+
+local function tintStage(color: Color3, t: number?)
+	for k, p in stage.panels do
+		tween(p, t or 0.6, { Color = color:Lerp(Color3.new(0, 0, 0), 0.55 + (k % 2) * 0.08) })
+	end
+	tween(stage.floor, t or 0.6, { Color = color:Lerp(Color3.new(0, 0, 0), 0.7) })
+	for _, r in stage.rays do
+		r.Color = ColorSequence.new(color:Lerp(WHITE, 0.4))
+	end
+	stage.motes.Color = ColorSequence.new(color:Lerp(WHITE, 0.5))
+	stage.light.Color = color:Lerp(WHITE, 0.6)
+end
+
+----------------------------------------------------------------------
+-- La cinemática
 ----------------------------------------------------------------------
 local function snapshot(model: Model): { [BasePart]: Color3 }
 	local out = {}
@@ -144,174 +220,159 @@ local function snapshot(model: Model): { [BasePart]: Color3 }
 	return out
 end
 
-local function silhouette(colors: { [BasePart]: Color3 })
-	for p in colors do
-		p.Color = Color3.fromRGB(12, 10, 18)
-	end
-end
-
-local function recolor(colors: { [BasePart]: Color3 }, t: number)
-	for p, c in colors do
-		if p.Parent then
-			tween(p, t, { Color = c })
-		end
-	end
-end
-
-----------------------------------------------------------------------
--- La cinemática
-----------------------------------------------------------------------
-function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
+function Hatch.play(_eggCF: CFrame, res: { [string]: any }, _inside: Vector3?)
 	if busy then
 		return
 	end
 	busy = true
+	local folder = new("Folder", { Name = "HatchFx" }, workspace)
+	local hidden = {}
 	local ok, err = pcall(function()
 		local info = Config.Creatures[res.id]
 		local rarity = Config.Rarities[info.rarity]
 		local rc = rarity.color
-		local level = levelOf(res)
 		local size = Config.size(res.size)
-		local mut = Config.mutation(res.mut)
-		local folder = new("Folder", { Name = "HatchFx" }, workspace)
+		local level0 = levelOf(res, nil)
 		skip = false
-		gui.Enabled = true
-		for _, l in { nameL, incomeL, rarityL, tagL, oddsL, tapL } do
-			l.Visible = false
-		end
-		setEdges(rc, 0)
 
-		-- ocultar el resto de la interfaz
-		local hidden = {}
-		for _, g in player.PlayerGui:GetChildren() do
-			if g:IsA("ScreenGui") and g ~= gui and g.Enabled and g.Name ~= "Reveal" then
-				g.Enabled = false
-				table.insert(hidden, g)
-			end
-		end
-
-		-- huevo local (el del servidor ya se ha quitado)
-		local eggScale = 1.2 * math.sqrt(size.scale or 1)
+		-- todo preparado ANTES del corte (sin tirones)
+		local eggScale = 1.4 * math.sqrt(size.scale or 1)
 		local egg = EggModel.build(res.world or 1, eggScale, res.mut)
+		local h = egg:GetAttribute("Height") :: number
+		local eggCF = CFrame.new(STAGE + Vector3.new(0, 0.9, 0))
 		egg:PivotTo(eggCF)
 		egg.Parent = folder
-		local h = egg:GetAttribute("Height") :: number
-		local ground = eggCF.Position
-		local center = ground + Vector3.new(0, h * 0.5, 0)
-
-		-- cámara: baja junto al huevo y gira despacio
-		Fx.startCamera()
-		-- la cámara se pone del lado de DENTRO del recinto (no detrás de la valla)
-		local look = ((inside or camera.CFrame.Position) - ground) * Vector3.new(1, 0, 1)
-		local ang = math.atan2(look.Z, look.X)
-		local orbit = { a = ang, a0 = ang, r = 24, h = 12, rGoal = 12 + h, hGoal = 4 + h * 0.4, speed = 0.12, look = center }
-		local t00 = os.clock()
-		local orbitConn = RunService.RenderStepped:Connect(function(dt)
-			-- balanceo suave a un lado y a otro en vez de dar la vuelta entera
-			orbit.a = orbit.a0 + math.sin((os.clock() - t00) * 0.35) * 0.45
-			orbit.r += (orbit.rGoal - orbit.r) * math.min(1, dt * 2.2)
-			orbit.h += (orbit.hGoal - orbit.h) * math.min(1, dt * 2.2)
-			Fx.cam.base = CFrame.lookAt(ground + Vector3.new(math.cos(orbit.a) * orbit.r, orbit.h, math.sin(orbit.a) * orbit.r), orbit.look)
-		end)
-		tween(camera, 0.6, { FieldOfView = 60 })
-
-		-- 1) el huevo tiembla cada vez más, brilla y suelta chispas
-		local glowBall = Fx.ball(folder, center, h * 1.2, rc, Enum.Material.ForceField, 1)
-		local light = new("PointLight", { Color = rc, Range = 20, Brightness = 0 }, glowBall)
-		local sparkA = Fx.anchor(folder, CFrame.new(center), Vector3.one * h)
-		local sparks = new("ParticleEmitter", {
-			Texture = Fx.SPARK, Rate = 10, Lifetime = NumberRange.new(0.5, 1), Speed = NumberRange.new(4, 10),
-			SpreadAngle = Vector2.new(180, 180), LightEmission = 1,
-			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0) }),
-			Color = ColorSequence.new(WHITE, rc), Shape = Enum.ParticleEmitterShape.Sphere,
-		}, sparkA)
-		local halo = Fx.ring(folder, CFrame.new(ground + Vector3.new(0, 0.3, 0)), h * 0.9, 0.6, rc)
-		Sounds.duck(0.15, 0.5)
-		local _, stopDrone = Sounds.loop("drone", 0.4)
-		local duration = 1.6 + level * 0.35
-		local t0 = os.clock()
-		local nextTick = 0
-		while os.clock() - t0 < duration and not skip do
-			local k = (os.clock() - t0) / duration
-			local t = os.clock()
-			local amp = math.rad(3 + k * k * 22)
-			local freq = 10 + k * 26
-			egg:PivotTo(eggCF * CFrame.Angles(math.sin(t * freq) * amp * 0.6, math.sin(t * 2) * 0.2, math.sin(t * freq * 1.1) * amp) + Vector3.new(0, k * k * 0.8, 0))
-			glowBall.Transparency = 1 - k * 0.55
-			light.Brightness = k * 6
-			sparks.Rate = 10 + k * 120
-			Fx.setRingRadius(halo, h * (0.9 + k * 0.6))
-			Fx.shake(k * k * (0.25 + level * 0.06))
-			if k > nextTick then
-				nextTick += 0.18 - k * 0.1
-				Sounds.play("tick", 0.3, 0.8 + k * 0.8)
-			end
-			setEdges(rc, k * 0.22)
-			RunService.RenderStepped:Wait()
-		end
-
-		-- 2) estalla: los trozos del huevo salen volando
-		doFlash(0.5, WHITE:Lerp(rc, 0.3))
-		Fx.shake(1 + level * 0.15)
-		stopDrone(0.1)
-		Sounds.play("crack", 1)
-		Sounds.play("boom", 0.7, 1.2)
-		Fx.shockwave(folder, center, rc, 30 + level * 8, 0.8)
-		Fx.groundWave(folder, ground + Vector3.new(0, 0.3, 0), rc, 22 + level * 4, 0.9)
-		Fx.burst(folder, center, { WHITE, rc }, 60 + level * 25, 45)
-		for _, p in egg:GetDescendants() do
-			if p:IsA("BasePart") and p.Transparency < 1 then
-				p.Anchored = false
-				p.CanCollide = true
-				local dir = (p.Position - center)
-				dir = if dir.Magnitude < 0.1 then Vector3.yAxis else dir.Unit
-				p.AssemblyLinearVelocity = dir * math.random(25, 45) + Vector3.new(0, math.random(20, 35), 0)
-				p.AssemblyAngularVelocity = Vector3.new(math.random(-20, 20), math.random(-20, 20), math.random(-20, 20))
-				task.delay(1.6, function()
-					if p.Parent then
-						tween(p, 0.5, { Transparency = 1 })
-					end
-				end)
-			end
-		end
-		sparks.Enabled = false
-		tween(glowBall, 0.5, { Transparency = 1 })
-		halo:Destroy()
-
-		-- 3) la criatura aparece como silueta negra, creciendo con rebote
-		local baseScale = 1.15
-		local creature = CreatureModel.build(res.id, false, baseScale, nil)
+		local creature = CreatureModel.build(res.id, false, 1.3 * (size.scale or 1), res.mut)
 		local colors = snapshot(creature)
-		silhouette(colors)
 		local unit = creature:GetScale()
 		local _, ext0 = creature:GetBoundingBox()
+		for p in colors do
+			p.Color = Color3.fromRGB(12, 10, 18)
+		end
 		creature:ScaleTo(unit * 0.05)
-		local facing = CFrame.lookAt(ground, ground + (Fx.cam.base.Position - ground) * Vector3.new(1, 0, 1))
-		creature:PivotTo(facing)
+		creature:PivotTo(CFrame.new(STAGE + Vector3.new(0, 0.9, 0)) * CFrame.Angles(0, math.pi, 0))
 		creature.Parent = folder
 		local anim
 		pcall(function()
 			anim = ModelAnimator.new(creature, CreatureModel.data(res.id), CreatureModel.clips(res.id))
 			anim:Play("Idle", true, 0)
 		end)
+
+		-- corte al escenario
+		Fx.freeze(true)
+		for _, g in player.PlayerGui:GetChildren() do
+			if g:IsA("ScreenGui") and g ~= gui and g.Enabled and g.Name ~= "Reveal" then
+				g.Enabled = false
+				table.insert(hidden, g)
+			end
+		end
+		gui.Enabled = true
+		for _, l in { oddsL, oddsSub, tagL, rarityL, nameL, incomeL, tapL } do
+			l.Visible = false
+		end
+		reel.Visible = false
+		doFlash(0.5)
+		Sounds.play("whoosh", 0.6)
+		Sounds.duck(0.15, 0.4)
+		tintStage(rc, 0)
+		Fx.startCamera()
+		local camDist = 14 + h * 1.2
+		Fx.cam.base = CFrame.lookAt(STAGE + Vector3.new(0, h * 0.55 + 2, camDist + 6), STAGE + Vector3.new(0, h * 0.5, 0))
+		camera.FieldOfView = 55
+		local camV = new("CFrameValue", { Value = Fx.cam.base })
+		camV.Changed:Connect(function(v)
+			Fx.cam.base = v
+		end)
+		tween(camV, 4, { Value = CFrame.lookAt(STAGE + Vector3.new(0, h * 0.5 + 1.5, camDist), STAGE + Vector3.new(0, h * 0.5, 0)) }, Enum.EasingStyle.Sine)
+
+		-- titular: probabilidad y multiplicadores del huevo
+		oddsSub.Visible = true
+		oddsL.Text = oddsText((res.odds or 1) / math.max(res.enchOdds or 1, 1e-9))
+		oddsL.Visible = true
+		pop(oddsL, 0.3)
+		local eggTag = Config.variantTag(res.size, res.mut, res.shiny, nil)
+		if eggTag ~= "" then
+			tagL.Text = eggTag .. "  ·  x" .. Config.formatNumber(Config.totalMult(res.size, res.mut, nil, res.shiny))
+			tagL.TextColor3 = Config.mutation(res.mut).color or Color3.fromHex("ffe14a")
+			tagL.Visible = true
+			pop(tagL, 0.3)
+		end
+		tapL.Text = "Toca para saltar"
+		tapL.Visible = true
+
+		-- 1) el huevo tiembla cada vez más y brilla
+		local _, stopDrone = Sounds.loop("drone", 0.35)
+		local glowA = Fx.anchor(folder, CFrame.new(STAGE + Vector3.new(0, h * 0.5 + 0.9, 0)), Vector3.one * h)
+		local sparks = new("ParticleEmitter", {
+			Texture = Fx.SPARK, Rate = 8, Lifetime = NumberRange.new(0.5, 1), Speed = NumberRange.new(3, 8),
+			SpreadAngle = Vector2.new(180, 180), LightEmission = 0.7, Shape = Enum.ParticleEmitterShape.Sphere,
+			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) }),
+			Color = ColorSequence.new(WHITE, rc),
+		}, glowA)
+		local halo = Fx.ring(folder, CFrame.new(STAGE + Vector3.new(0, 0.9, 0)), h * 0.8, 0.5, rc)
+		local duration = 1.8 + level0 * 0.3
+		local t0 = os.clock()
+		local nextTick = 0
+		while os.clock() - t0 < duration and not skip do
+			local k = (os.clock() - t0) / duration
+			local t = os.clock()
+			local amp = math.rad(3 + k * k * 20)
+			local freq = 9 + k * 24
+			egg:PivotTo(eggCF * CFrame.Angles(math.sin(t * freq) * amp * 0.6, math.sin(t * 1.5) * 0.3, math.sin(t * freq * 1.1) * amp) + Vector3.new(0, k * k * 0.8, 0))
+			sparks.Rate = 8 + k * 90
+			Fx.setRingRadius(halo, h * (0.8 + k * 0.5))
+			Fx.shake(k * k * (0.2 + level0 * 0.05))
+			if k > nextTick then
+				nextTick += 0.2 - k * 0.12
+				Sounds.play("tick", 0.3, 0.8 + k * 0.8)
+			end
+			RunService.RenderStepped:Wait()
+		end
+		skip = false
+
+		-- 2) estalla
+		stopDrone(0.1)
+		doFlash(0.45, WHITE:Lerp(rc, 0.3))
+		Fx.shake(1 + level0 * 0.12)
+		Sounds.play("crack", 1)
+		Sounds.play("boom", 0.6, 1.2)
+		local center = STAGE + Vector3.new(0, h * 0.5 + 0.9, 0)
+		Fx.shockwave(folder, center, rc, 26 + level0 * 6, 0.7)
+		Fx.burst(folder, center, { WHITE, rc }, 50 + level0 * 20, 40)
+		for _, p in egg:GetDescendants() do
+			if p:IsA("BasePart") and p.Transparency < 1 then
+				p.Anchored = false
+				p.CanCollide = false
+				local dir = (p.Position - center)
+				dir = if dir.Magnitude < 0.1 then Vector3.yAxis else dir.Unit
+				p.AssemblyLinearVelocity = dir * math.random(20, 40) + Vector3.new(0, math.random(15, 30), 0)
+				p.AssemblyAngularVelocity = Vector3.new(math.random(-15, 15), math.random(-15, 15), math.random(-15, 15))
+				task.delay(1.2, function()
+					if p.Parent then
+						p:Destroy()
+					end
+				end)
+			end
+		end
+		sparks.Enabled = false
+		halo:Destroy()
+
+		-- 3) la criatura sale como silueta, creciendo con rebote
 		local scaleV = new("NumberValue", { Value = 0.05 })
-		local targetScale = 1
-		tween(scaleV, 0.7, { Value = targetScale }, Enum.EasingStyle.Back)
+		tween(scaleV, 0.7, { Value = 1 }, Enum.EasingStyle.Back)
 		local spin = new("NumberValue", { Value = math.pi * 4 })
 		tween(spin, 1, { Value = 0 }, Enum.EasingStyle.Quart)
 		local animConn = RunService.RenderStepped:Connect(function(dt)
 			creature:ScaleTo(unit * math.max(0.05, scaleV.Value))
-			creature:PivotTo(facing * CFrame.Angles(0, spin.Value, 0))
+			creature:PivotTo(CFrame.new(STAGE + Vector3.new(0, 0.9, 0)) * CFrame.Angles(0, math.pi + spin.Value, 0))
 			if anim then
 				anim:Step(dt)
 			end
 		end)
-		orbit.look = ground + Vector3.new(0, ext0.Y * 0.45, 0)
-		orbit.rGoal = 12 + ext0.Y * 1.2
-		orbit.hGoal = 3 + ext0.Y * 0.5
-		orbit.speed = 0.08
+		local look = STAGE + Vector3.new(0, ext0.Y * 0.45, 0)
+		tween(camV, 1.2, { Value = CFrame.lookAt(look + Vector3.new(0, ext0.Y * 0.15, 10 + ext0.Y * 1.3), look) }, Enum.EasingStyle.Quart)
 
-		-- 4) el nombre se descubre letra a letra (huecos "_")
+		-- 4) el nombre letra a letra
 		local letters = {}
 		for _, cp in utf8.codes(info.name) do
 			table.insert(letters, utf8.char(cp))
@@ -332,8 +393,6 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		render()
 		nameL.Visible = true
 		pop(nameL, 0.4)
-		tapL.Text = "Toca para saltar"
-		tapL.Visible = true
 		local order = {}
 		for k, ch in letters do
 			if ch ~= " " then
@@ -344,10 +403,10 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 			local j = math.random(1, k)
 			order[k], order[j] = order[j], order[k]
 		end
-		local per = (0.9 + level * 0.2) / math.max(1, #order)
+		local per = (0.8 + level0 * 0.15) / math.max(1, #order)
 		for k, idx in order do
 			if k == #order then
-				swait(0.3 + level * 0.1) -- la última letra se hace esperar
+				swait(0.3 + level0 * 0.08)
 			else
 				swait(per)
 			end
@@ -358,9 +417,13 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		end
 		skip = false
 
-		-- 5) ¡revelado! toma color, rareza y dinero
-		doFlash(0.45)
-		recolor(colors, 0.35)
+		-- 5) revelado
+		doFlash(0.4)
+		for p, c in colors do
+			if p.Parent then
+				tween(p, 0.35, { Color = c })
+			end
+		end
 		nameL.Text = info.name
 		nameL.TextColor3 = rc:Lerp(WHITE, 0.15)
 		pop(nameL, 1.5)
@@ -368,118 +431,88 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		rarityL.TextColor3 = rc
 		rarityL.Visible = true
 		pop(rarityL, 0.3)
-		setEdges(rc, 0.28)
-		Fx.shake(0.4 + level * 0.12)
-		Sounds.play(if level >= 4 then "excellent" else "chime", 0.9)
-		Fx.burst(folder, orbit.look, { rc, WHITE }, 40, 30)
-		local income = Config.creatureIncome(res.id, false, nil, nil)
+		Fx.shake(0.4 + level0 * 0.1)
+		Sounds.play(if level0 >= 4 then "excellent" else "chime", 0.9)
+		Fx.burst(folder, look, { rc, WHITE }, 40, 28)
+		local income = Config.creatureIncome(res.id, res.shiny, res.size, res.mut, nil)
 		incomeL.Text = "$" .. Config.formatNumber(income) .. "/s"
 		incomeL.Visible = true
 		pop(incomeL, 0.3)
-		if level >= 5 then
-			for k = 1, 4 do
-				Fx.lightning(folder, orbit.look + Vector3.new(math.random(-20, 20), 30, math.random(-20, 20)), orbit.look, rc)
-				task.wait(0.12)
-				local _ = k
-			end
-		end
-		swait(0.9)
+		swait(0.8)
 		skip = false
 
-		-- 6) variantes: cada una con su golpe
-		local tagParts = {}
-		local function showTag(text: string, color: Color3)
-			table.insert(tagParts, text)
-			tagL.Text = table.concat(tagParts, "  ·  ")
-			tagL.TextColor3 = color
-			tagL.Visible = true
-			pop(tagL, 2.2, 0.4)
+		-- 6) RULETA DEL ENCANTAMIENTO: gira y se va frenando
+		local list = Config.Enchants
+		local result = Config.enchant(res.ench)
+		reel.Visible = true
+		pop(reel, 0.4)
+		reelText.Text = ""
+		local spins = 18 + level0 * 2
+		local idx = 1
+		for k = 1, spins do
+			if k == spins then
+				for i, e in list do
+					if e.key == result.key then
+						idx = i
+					end
+				end
+			else
+				idx = (idx % #list) + 1
+			end
+			local e = list[idx]
+			reelText.Text = if e.mult == 1 then "—" else "x" .. e.mult
+			reelText.TextColor3 = e.color or Color3.fromRGB(200, 200, 210)
+			pop(reelText, 1.18, 0.08)
+			Sounds.play("click", 0.45, 0.8 + (k / spins) * 0.6)
+			task.wait(if skip then 0.01 else 0.04 + (k / spins) ^ 3 * 0.38)
 		end
-		local function bumpIncome(newIncome: number)
-			local from = income
-			income = newIncome
-			local v = new("NumberValue", { Value = from })
+		skip = false
+		local finalLevel = levelOf(res, res.ench)
+		if result.mult > 1 then
+			local ec = result.color or Color3.fromHex("c080ff")
+			reelText.Text = "x" .. result.mult .. "!"
+			reelTitle.Text = "✨ ¡ENCANTADO!"
+			pop(reel, 1.4, 0.4)
+			doFlash(0.45, ec)
+			Fx.shake(0.8 + result.mult * 0.03)
+			Fx.burst(folder, look, { ec, WHITE }, 60 + result.mult * 2, 40)
+			Fx.shockwave(folder, look, ec, 30, 0.7)
+			Sounds.play("star", 0.9)
+			Sounds.play("excellent", 0.7, 1.1)
+			tintStage(ec, 0.5)
+			new("ParticleEmitter", {
+				Texture = Fx.SPARK, Rate = 20, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(1, 3),
+				SpreadAngle = Vector2.new(180, 180), LightEmission = 0.7, Color = ColorSequence.new(ec, WHITE),
+				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0) }),
+			}, creature.PrimaryPart)
+			new("Highlight", { FillColor = ec, FillTransparency = 0.75, OutlineColor = ec, OutlineTransparency = 0.2 }, creature)
+			local v = new("NumberValue", { Value = income })
 			v.Changed:Connect(function(x)
 				incomeL.Text = "$" .. Config.formatNumber(x) .. "/s"
 			end)
-			tween(v, 0.6, { Value = newIncome }, Enum.EasingStyle.Quart)
-			task.delay(0.7, function()
+			tween(v, 0.7, { Value = income * result.mult }, Enum.EasingStyle.Quart)
+			pop(incomeL, 1.6, 0.4)
+			task.delay(0.8, function()
 				v:Destroy()
 			end)
-			pop(incomeL, 1.6, 0.4)
+		else
+			reelText.Text = "Sin encantamiento"
+			reelText.TextColor3 = Color3.fromRGB(180, 180, 190)
+			Sounds.play("swish", 0.5)
 		end
-		if size.mult > 1 then
-			-- ¡crece de golpe!
-			Sounds.play("boom", 0.8, 1.3)
-			showTag("¡" .. size.name .. "! x" .. size.mult, Color3.fromHex("ffe14a"))
-			tween(scaleV, 0.6, { Value = size.scale or 1 }, Enum.EasingStyle.Elastic)
-			Fx.shake(1.2 + size.mult * 0.05)
-			Fx.shockwave(folder, orbit.look, Color3.fromHex("ffe14a"), 26 * (size.scale or 1), 0.7)
-			Fx.groundWave(folder, ground + Vector3.new(0, 0.3, 0), Color3.fromHex("ffe14a"), 30, 0.8)
-			tween(camera, 0.15, { FieldOfView = 75 })
-			task.delay(0.2, function()
-				tween(camera, 0.8, { FieldOfView = 60 })
-			end)
-			orbit.rGoal *= (size.scale or 1) * 0.8
-			orbit.hGoal *= (size.scale or 1) * 0.8
-			orbit.look = ground + Vector3.new(0, ext0.Y * 0.45 * (size.scale or 1), 0)
-			bumpIncome(income * size.mult)
-			swait(1.1)
-			skip = false
-		end
-		if mut.color then
-			-- se tiñe con un estallido del color de la mutación
-			Sounds.play("star", 0.9)
-			showTag("¡" .. mut.name .. "! x" .. mut.mult, mut.color)
-			-- mismo modelo con la mutación: copiamos sus colores pieza a pieza (mismo orden)
-			local m2 = CreatureModel.build(res.id, false, baseScale, res.mut)
-			local list2 = {}
-			for _, p in m2:GetDescendants() do
-				if p:IsA("BasePart") then
-					table.insert(list2, p.Color)
-				end
-			end
-			m2:Destroy()
-			local k2 = 0
-			for _, p in creature:GetDescendants() do
-				if p:IsA("BasePart") then
-					k2 += 1
-					if list2[k2] then
-						tween(p, 0.5, { Color = list2[k2] })
-					end
-				end
-			end
-			doFlash(0.4, mut.color)
-			Fx.shake(1 + mut.mult * 0.02)
-			Fx.burst(folder, orbit.look, { mut.color, WHITE }, 80, 40)
-			Fx.shockwave(folder, orbit.look, mut.color, 34, 0.8)
-			local pe = new("ParticleEmitter", {
-				Texture = Fx.SPARK, Rate = 14, Lifetime = NumberRange.new(0.8, 1.4), Speed = NumberRange.new(1, 3),
-				SpreadAngle = Vector2.new(180, 180), LightEmission = 1, Color = ColorSequence.new(mut.color),
-				Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(1, 0) }),
-			}, creature.PrimaryPart)
-			local _ = pe
-			setEdges(mut.color, 0.3)
-			bumpIncome(income * mut.mult)
-			swait(1.1)
-			skip = false
-		end
-		if res.shiny then
-			Sounds.play("star", 0.8, 1.3)
-			showTag("¡BRILLANTE! x" .. Config.ShinyMultiplier, Color3.fromHex("fff27a"))
-			Fx.burst(folder, orbit.look, { Color3.fromHex("fff27a"), WHITE }, 60, 30)
-			Fx.shake(0.8)
-			bumpIncome(income * Config.ShinyMultiplier)
-			swait(1)
-			skip = false
-		end
+		-- la probabilidad final (huevo x encantamiento)
 		oddsL.Text = oddsText(res.odds)
-		oddsL.Visible = res.odds ~= nil
-		pop(oddsL, 0.3)
+		pop(oddsL, 1.4)
+		if finalLevel >= 5 then
+			for _ = 1, 3 do
+				Fx.lightning(folder, look + Vector3.new(math.random(-18, 18), 30, math.random(-14, -4)), look, rc)
+				task.wait(0.12)
+			end
+		end
 
 		-- 7) espera a que toques (o se cierra sola)
 		tapL.Text = "Toca para continuar"
-		local hold = 2.5 + level * 0.4
+		local hold = 2.6 + finalLevel * 0.35
 		local h0 = os.clock()
 		while os.clock() - h0 < hold and not skip do
 			task.wait()
@@ -489,32 +522,24 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		Sounds.play("whoosh", 0.6)
 		Sounds.duck(1, 1.5)
 		task.wait(0.15)
-		orbitConn:Disconnect()
 		animConn:Disconnect()
 		scaleV:Destroy()
 		spin:Destroy()
-		folder:Destroy()
-		Fx.stopCamera()
-		camera.FieldOfView = 70
-		gui.Enabled = false
-		for _, g in hidden do
-			g.Enabled = true
-		end
+		camV:Destroy()
+		reelTitle.Text = "✨ ENCANTAMIENTO"
 	end)
 	if not ok then
 		warn("[Hatch] " .. tostring(err))
-		Fx.stopCamera()
-		gui.Enabled = false
-		local f = workspace:FindFirstChild("HatchFx")
-		if f then
-			f:Destroy()
-		end
-		for _, g in player.PlayerGui:GetChildren() do
-			if g:IsA("ScreenGui") and (g.Name == "TopBar" or g.Name == "HUD" or g.Name == "Action" or g.Name == "Hotbar") then
-				g.Enabled = true
-			end
-		end
 	end
+	folder:Destroy()
+	Fx.stopCamera()
+	camera.FieldOfView = 70
+	gui.Enabled = false
+	reel.Visible = false
+	for _, g in hidden do
+		g.Enabled = true
+	end
+	Fx.freeze(false)
 	busy = false
 end
 
@@ -524,6 +549,7 @@ end
 
 function Hatch.init()
 	buildGui()
+	buildStage()
 	UserInputService.InputBegan:Connect(function(input)
 		if not busy then
 			return

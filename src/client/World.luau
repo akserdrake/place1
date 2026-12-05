@@ -14,6 +14,7 @@ local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local ModelAnimator = require(ReplicatedStorage.Shared.ModelAnimator)
 local Hatch = require(script.Parent.Hatch)
 local Fx = require(script.Parent.Fx)
+local Sounds = require(script.Parent.Sounds)
 
 local World = {}
 
@@ -24,6 +25,10 @@ local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 local MEADOW = { -26, 26, -6, 30 } -- zona del prado en coordenadas locales del recinto
 
 local onToast: ((string, Color3?) -> ())? = nil
+local onOpen: ((string, string?) -> ())? = nil
+function World.setOpenHandler(fn: (string, string?) -> ())
+	onOpen = fn
+end
 function World.setToast(fn: (string, Color3?) -> ())
 	onToast = fn
 end
@@ -274,14 +279,24 @@ local function ensureEggUI(egg: Model): EggUI
 	local root = egg.PrimaryPart :: BasePart
 	local h = (egg:GetAttribute("Height") :: number?) or 6
 	local bb = new("BillboardGui", {
-		Size = UDim2.fromOffset(150, 46),
+		Size = UDim2.fromOffset(170, 74),
 		StudsOffsetWorldSpace = Vector3.new(0, h + 2.5, 0),
 		AlwaysOnTop = true,
 		MaxDistance = 90,
 		LightInfluence = 0,
 	}, root)
+	-- multiplicadores del huevo (tamaño, mutación, brillante): se ven desde que lo consigues
+	local tag = Config.variantTag(egg:GetAttribute("Size") :: string?, egg:GetAttribute("Mut") :: string?, egg:GetAttribute("Shiny") == true, nil)
+	local mut = Config.mutation(egg:GetAttribute("Mut") :: string?)
+	local total = Config.totalMult(egg:GetAttribute("Size") :: string?, egg:GetAttribute("Mut") :: string?, nil, egg:GetAttribute("Shiny") == true)
+	local tagL = new("TextLabel", {
+		Size = UDim2.fromScale(1, 0.42), BackgroundTransparency = 1, TextScaled = true,
+		FontFace = FONT, TextColor3 = mut.color or Color3.fromHex("ffe14a"),
+		Text = if tag ~= "" then tag .. "  (x" .. Config.formatNumber(total) .. ")" else "",
+	}, bb)
+	new("UIStroke", { Thickness = 2.5 }, tagL)
 	local label = new("TextLabel", {
-		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextScaled = true,
+		Size = UDim2.fromScale(1, 0.56), Position = UDim2.fromScale(0, 0.44), BackgroundTransparency = 1, TextScaled = true,
 		FontFace = FONT, TextColor3 = Color3.new(1, 1, 1), Text = "",
 	}, bb)
 	new("UIStroke", { Thickness = 3 }, label)
@@ -534,7 +549,152 @@ local function setupPortalFx()
 	end)
 end
 
+----------------------------------------------------------------------
+-- Tiendas del pasillo y carteles de mejora de TU recinto (avisos para abrir su ventana)
+----------------------------------------------------------------------
+local function makePrompt(parent: Instance, action: string, object: string, fn: () -> (), dist: number?): ProximityPrompt
+	local p = new("ProximityPrompt", {
+		ActionText = action, ObjectText = object, KeyboardKeyCode = Enum.KeyCode.E, HoldDuration = 0,
+		MaxActivationDistance = dist or 12, RequiresLineOfSight = false,
+	}, parent)
+	p.Triggered:Connect(fn)
+	return p
+end
+
+local function setupStalls()
+	local map = workspace:WaitForChild("Map")
+	for _, kind in { "Sell", "Wand" } do
+		local st = map:WaitForChild(kind .. "Stall", 20)
+		if st then
+			local counter = st:WaitForChild("Counter") :: BasePart
+			makePrompt(counter, if kind == "Sell" then "Vender" else "Ver varitas", if kind == "Sell" then "Tienda" else "Varitas", function()
+				if onOpen then
+					onOpen(if kind == "Sell" then "Sell" else "Wands")
+				end
+			end)
+		end
+	end
+end
+
+local signPrompts: { [Instance]: boolean } = {}
+local function updateSigns()
+	local plot = myPlot()
+	if not plot then
+		return
+	end
+	for _, m in plot:GetChildren() do
+		if m:IsA("Model") and m:GetAttribute("Upgrade") then
+			local board = m:FindFirstChild("Board")
+			if board and not signPrompts[board] then
+				signPrompts[board] = true
+				local key = m:GetAttribute("Upgrade") :: string
+				local names = { book = "Lectura", incubator = "Huevos", warmth = "Calor", pedestal = "Prado" }
+				makePrompt(board, "Mejorar", names[key] or key, function()
+					if onOpen then
+						onOpen("Upgrade", key)
+					end
+				end, 6)
+			end
+		end
+	end
+	for b in signPrompts do
+		if not b.Parent then
+			signPrompts[b] = nil
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- Colocar un huevo: lo llevas tú; un huevo fantasma sigue al ratón por tu recinto
+----------------------------------------------------------------------
+local placing: { [string]: any }? = nil
+
+function World.isPlacing(): boolean
+	return placing ~= nil
+end
+
+function World.cancelPlacing()
+	if placing then
+		placing.ghost:Destroy()
+		placing.conn:Disconnect()
+		placing.input:Disconnect()
+		placing = nil
+	end
+end
+
+function World.startPlacing(egg: { [string]: any })
+	World.cancelPlacing()
+	local plot = myPlot()
+	if not plot then
+		return
+	end
+	local EggModel = require(ReplicatedStorage.Shared.EggModel)
+	local ghost = EggModel.build(egg.world, 1.2 * math.sqrt(Config.size(egg.size).scale or 1), egg.mut)
+	for _, p in ghost:GetDescendants() do
+		if p:IsA("BasePart") then
+			p.Transparency = math.max(p.Transparency, 0.45)
+			p.CanQuery = false
+		end
+	end
+	ghost.Parent = workspace
+	local ring = Fx.ring(ghost, CFrame.new(), 3, 0.5, Color3.fromHex("8cff5a"))
+	local floor = plot.PrimaryPart :: BasePart
+	local UIS = game:GetService("UserInputService")
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { plot }
+	local target: Vector3? = nil
+	local function aim(screen: Vector2?)
+		local cam = workspace.CurrentCamera
+		local pos = screen or UIS:GetMouseLocation()
+		local ray = cam:ViewportPointToRay(pos.X, pos.Y)
+		local hit = workspace:Raycast(ray.Origin, ray.Direction * 400, params)
+		if hit then
+			local lp = floor.CFrame:PointToObjectSpace(hit.Position)
+			local ok = math.abs(lp.X) < floor.Size.X / 2 - 4 and math.abs(lp.Z) < floor.Size.Z / 2 - 4
+			target = (floor.CFrame * CFrame.new(lp.X, 0.5, lp.Z)).Position
+			ghost:PivotTo(CFrame.new(target :: Vector3))
+			ring.CFrame = CFrame.new((target :: Vector3) + Vector3.new(0, 0.3, 0))
+			Fx.setRingColor(ring, if ok then Color3.fromHex("8cff5a") else Color3.fromHex("ff4a5a"))
+		end
+	end
+	local conn = RunService.RenderStepped:Connect(function()
+		aim(nil)
+	end)
+	local input = UIS.InputBegan:Connect(function(io, processed)
+		if io.KeyCode == Enum.KeyCode.Escape or io.UserInputType == Enum.UserInputType.MouseButton2 then
+			World.cancelPlacing()
+			return
+		end
+		if processed then
+			return
+		end
+		if io.UserInputType == Enum.UserInputType.MouseButton1 or io.UserInputType == Enum.UserInputType.Touch then
+			if io.UserInputType == Enum.UserInputType.Touch then
+				aim(Vector2.new(io.Position.X, io.Position.Y))
+			end
+			if target then
+				local res = Remotes.func("Place"):InvokeServer("egg", egg.uid, target)
+				if res and res.ok then
+					Sounds.play("egg", 0.8)
+					if onToast then
+						onToast("🥚 ¡Huevo colocado! Empieza a incubarse")
+					end
+					World.cancelPlacing()
+				elseif res and res.msg and onToast then
+					onToast(res.msg, Color3.fromHex("ff4a5a"))
+				end
+			end
+		end
+	end)
+	placing = { ghost = ghost, conn = conn, input = input }
+	if onToast then
+		onToast("Toca el suelo de tu recinto para dejar el huevo (Esc para cancelar)")
+	end
+end
+
 function World.init()
+	task.spawn(setupStalls)
 	task.spawn(setupPortalFx)
 	task.spawn(function()
 		local map = workspace:WaitForChild("Map")
@@ -556,6 +716,7 @@ function World.init()
 		safe("auras", updateAuras, dt)
 		safe("eggs", updateEggs :: any, dt)
 		safe("nook", updateNook :: any, dt)
+		safe("signs", updateSigns :: any, dt)
 		safe("creatures", updateCreatures, dt)
 	end)
 	print("[World] listo")

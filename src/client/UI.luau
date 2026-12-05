@@ -245,7 +245,7 @@ local hotbarKey = ""
 local function sortedCreatures(data: { [string]: any }): { any }
 	local list = table.clone(data.creatures or {})
 	table.sort(list, function(a, b)
-		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut)
+		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut, a.ench) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut, b.ench)
 	end)
 	return list
 end
@@ -261,9 +261,9 @@ local function creatureTile(parent: Instance, size: number, c: { [string]: any }
 	local vp = new("Frame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, ZIndex = 5 }, f)
 	viewport(vp, c.id, c.shiny == true, c.mut, not isFound)
 	if isFound then
-		local income = Config.creatureIncome(c.id, c.shiny, c.size, c.mut)
+		local income = Config.creatureIncome(c.id, c.shiny, c.size, c.mut, c.ench)
 		text(f, { Text = "$" .. fmt(income) .. "/s", Size = UDim2.new(1, -4, 0, if compact then 16 else 20), Position = UDim2.fromOffset(2, 2), TextColor3 = COL.money, ZIndex = 8, strokeT = 2 })
-		local tag = Config.variantTag(c.size, c.mut, c.shiny)
+		local tag = Config.variantTag(c.size, c.mut, c.shiny, c.ench)
 		if tag ~= "" then
 			local mut = Config.mutation(c.mut)
 			text(f, { Text = tag, Size = UDim2.new(1, -4, 0, if compact then 12 else 15), Position = UDim2.new(0, 2, 1, if compact then -14 else -18), TextColor3 = mut.color or COL.gold, ZIndex = 8, strokeT = 2 })
@@ -359,7 +359,7 @@ local function rebuildHotbar()
 		text(b, { Text = "x" .. #g.list, Size = UDim2.fromOffset(30, 18), Position = UDim2.new(1, -32, 0, 2), ZIndex = 8, TextXAlignment = Enum.TextXAlignment.Right, strokeT = 2 })
 		text(b, { Text = "COLOCAR", Size = UDim2.new(1, -4, 0, 13), Position = UDim2.new(0, 2, 1, -15), ZIndex = 8, TextColor3 = COL.green1, strokeT = 2 })
 		pressable(b, function()
-			placeThing("egg", g.list[1].uid)
+			World.startPlacing(g.list[1])
 		end)
 	end
 	for i = 1, math.min(#creatures, 10) do
@@ -430,7 +430,7 @@ local function buildAction()
 	actionSub = text(root, { Text = "", Size = UDim2.fromOffset(280, 22), Position = UDim2.fromOffset(0, 70), strokeT = 2.4 })
 	pressable(actionBtn, doAction)
 	ContextActionService:BindAction("AccionPrincipal", function(_, state)
-		if state == Enum.UserInputState.Begin and actionGui.Enabled and (actionMode == "conjure" or actionMode == "stop") then
+		if state == Enum.UserInputState.Begin and actionGui.Enabled and (actionMode == "conjure" or actionMode == "stop" or actionMode == "hatch") then
 			doAction()
 			return Enum.ContextActionResult.Sink
 		end
@@ -667,45 +667,201 @@ local function greenButton(parent: Instance, label: string, size: UDim2, pos: UD
 	return b
 end
 
+-- Tienda de Robux (los productos hay que crearlos en Roblox; mientras, "Próximamente")
 local function rebuildShop()
-	local data = State.data
-	if not data then
-		return
-	end
 	clear(shopList)
 	if not shopList:FindFirstChildOfClass("UIListLayout") then
 		new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, shopList)
 		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 10) }, shopList)
 	end
-	for i, key in Config.UpgradeOrder do
-		local u = Config.Upgrades[key]
-		local lvl = data.upgrades[key] or 0
-		local maxed = lvl >= u.maxLevel
-		local cost = Config.upgradeCost(key, lvl)
-		local row = new("Frame", { Size = UDim2.new(1, 0, 0, 88), BackgroundColor3 = COL.tile, LayoutOrder = i, ZIndex = 4 }, shopList)
+	for i, item in Config.RobuxShop do
+		local row = new("Frame", { Size = UDim2.new(1, 0, 0, 84), BackgroundColor3 = COL.tile, LayoutOrder = i, ZIndex = 4 }, shopList)
 		corner(row, 12)
 		stroke(row, 3)
 		grad(row, COL.tileHi, COL.tile)
-		local iconBox = new("Frame", { Size = UDim2.fromOffset(68, 68), Position = UDim2.fromOffset(10, 10), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
+		local iconBox = new("Frame", { Size = UDim2.fromOffset(64, 64), Position = UDim2.fromOffset(10, 10), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
 		corner(iconBox, 10)
 		stroke(iconBox, 2.5)
-		text(iconBox, { Text = u.icon, Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.1, 0.1), ZIndex = 6, strokeT = 0 })
-		text(row, { Text = u.name .. "  ·  Nv " .. lvl .. "/" .. u.maxLevel, Size = UDim2.new(1, -300, 0, 30), Position = UDim2.fromOffset(92, 12), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
-		text(row, { Text = u.description, Size = UDim2.new(1, -300, 0, 22), Position = UDim2.fromOffset(92, 48), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = hex("cfd3ff"), ZIndex = 6, strokeT = 2 })
-		if maxed then
-			greenButton(row, "¡MÁXIMO!", UDim2.fromOffset(180, 56), UDim2.new(1, -194, 0, 16), false, function() end)
-		else
-			greenButton(row, "💵 " .. fmt(cost), UDim2.fromOffset(180, 56), UDim2.new(1, -194, 0, 16), data.coins >= cost, function()
-				local res = Remotes.func("Buy"):InvokeServer(key)
-				if res and res.ok then
-					UI.toast("¡" .. u.name .. " mejorado a nivel " .. (lvl + 1) .. "!")
-					Sounds.play("levelup", 0.8)
-					Sounds.play("coin", 0.6)
-				elseif res and res.msg then
-					UI.toast(res.msg, COL.red1)
+		text(iconBox, { Text = item.icon, Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.1, 0.1), ZIndex = 6, strokeT = 0 })
+		text(row, { Text = item.name, Size = UDim2.new(1, -300, 0, 30), Position = UDim2.fromOffset(88, 12), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+		text(row, { Text = item.description, Size = UDim2.new(1, -300, 0, 22), Position = UDim2.fromOffset(88, 46), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = hex("cfd3ff"), ZIndex = 6, strokeT = 2 })
+		local ready = (item.productId or 0) > 0
+		greenButton(row, if ready then "R$ " .. item.robux else "Próximamente", UDim2.fromOffset(180, 54), UDim2.new(1, -194, 0, 15), ready, function()
+			if ready then
+				local MPS = game:GetService("MarketplaceService")
+				if item.gamepass then
+					MPS:PromptGamePassPurchase(player, item.productId)
+				else
+					MPS:PromptProductPurchase(player, item.productId)
 				end
-			end)
+			end
+		end)
+	end
+end
+
+-- Mejora de un cartel del recinto (se abre al tocar el cartel)
+local upgradeList: ScrollingFrame
+local upgradeKey = "book"
+local function rebuildUpgrade()
+	local data = State.data
+	if not data then
+		return
+	end
+	clear(upgradeList)
+	local key = upgradeKey
+	local u = Config.Upgrades[key]
+	local lvl = data.upgrades[key] or 0
+	local maxed = lvl >= u.maxLevel
+	local cost = Config.upgradeCost(key, lvl)
+	local row = new("Frame", { Size = UDim2.new(1, -10, 0, 150), BackgroundColor3 = COL.tile, ZIndex = 4 }, upgradeList)
+	corner(row, 12)
+	stroke(row, 3)
+	grad(row, COL.tileHi, COL.tile)
+	local iconBox = new("Frame", { Size = UDim2.fromOffset(90, 90), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
+	corner(iconBox, 12)
+	stroke(iconBox, 2.5)
+	text(iconBox, { Text = u.icon, Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.1, 0.1), ZIndex = 6, strokeT = 0 })
+	text(row, { Text = u.name .. "  ·  Nivel " .. lvl .. " / " .. u.maxLevel, Size = UDim2.new(1, -130, 0, 34), Position = UDim2.fromOffset(116, 14), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+	text(row, { Text = u.description, Size = UDim2.new(1, -130, 0, 24), Position = UDim2.fromOffset(116, 54), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = hex("cfd3ff"), ZIndex = 6, strokeT = 2 })
+	-- barra de nivel
+	local barBg = new("Frame", { Size = UDim2.new(1, -130, 0, 14), Position = UDim2.fromOffset(116, 88), BackgroundColor3 = COL.panel, ZIndex = 6 }, row)
+	corner(barBg, 7)
+	stroke(barBg, 2)
+	local fill = new("Frame", { Size = UDim2.fromScale(lvl / u.maxLevel, 1), BackgroundColor3 = COL.green1, ZIndex = 7 }, barBg)
+	corner(fill, 7)
+	if maxed then
+		greenButton(row, "¡MÁXIMO!", UDim2.fromOffset(220, 40), UDim2.new(0.5, -110, 1, -48), false, function() end)
+	else
+		greenButton(row, "MEJORAR  💵 " .. fmt(cost), UDim2.fromOffset(260, 40), UDim2.new(0.5, -130, 1, -48), data.coins >= cost, function()
+			local res = Remotes.func("Buy"):InvokeServer(key)
+			if res and res.ok then
+				UI.toast("¡" .. u.name .. " mejorado a nivel " .. (lvl + 1) .. "!")
+				Sounds.play("levelup", 0.8)
+				Sounds.play("coin", 0.6)
+			elseif res and res.msg then
+				UI.toast(res.msg, COL.red1)
+			end
+		end)
+	end
+end
+
+-- Tienda de VENDER: vender criaturas (por su dinero x400)
+local sellList: ScrollingFrame
+local function rebuildSell()
+	local data = State.data
+	if not data then
+		return
+	end
+	clear(sellList)
+	if not sellList:FindFirstChildOfClass("UIGridLayout") then
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 152), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, sellList)
+		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, sellList)
+	end
+	local list = sortedCreatures(data)
+	-- primero las de la bolsa (las que no están en el prado), de menos a más valiosas
+	table.sort(list, function(a, b)
+		if (a.placed == true) ~= (b.placed == true) then
+			return not a.placed
 		end
+		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut, a.ench) < Config.creatureIncome(b.id, b.shiny, b.size, b.mut, b.ench)
+	end)
+	local bagTotal, bagN = 0, 0
+	for _, c in list do
+		if not c.placed then
+			bagTotal += Config.creatureIncome(c.id, c.shiny, c.size, c.mut, c.ench) * Config.SellSeconds
+			bagN += 1
+		end
+	end
+	local first = new("Frame", { BackgroundTransparency = 1, LayoutOrder = 0, ZIndex = 4 }, sellList)
+	local allBtn = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 100), BackgroundColor3 = WHITE, ZIndex = 6 }, first)
+	corner(allBtn, 10)
+	stroke(allBtn, 3)
+	grad(allBtn, COL.red1, COL.red2)
+	text(allBtn, { Text = "VENDER LA BOLSA\n$" .. fmt(bagTotal), Size = UDim2.new(1, -10, 1, -10), Position = UDim2.fromOffset(5, 5), ZIndex = 7, strokeT = 2.4 })
+	pressable(allBtn, function()
+		if bagN == 0 then
+			UI.toast("No tienes criaturas en la bolsa", COL.red1)
+			return
+		end
+		local total = 0
+		for _, c in list do
+			if not c.placed then
+				local res = Remotes.func("Sell"):InvokeServer(c.uid)
+				if res and res.ok then
+					total += res.value
+				end
+			end
+		end
+		UI.toast("+$" .. fmt(total) .. " por vender")
+		Sounds.play("coin", 0.9)
+	end)
+	text(first, { Text = "Las del prado no se venden solas", Size = UDim2.fromOffset(112, 40), Position = UDim2.fromOffset(0, 106), ZIndex = 6, strokeT = 2, TextColor3 = hex("cfd3ff") })
+	for i = 1, math.min(#list, 80) do
+		local c = list[i]
+		local cell = new("Frame", { BackgroundTransparency = 1, LayoutOrder = i, ZIndex = 4 }, sellList)
+		local tile = creatureTile(cell, 112, c, true)
+		if c.placed then
+			text(tile, { Text = "EN EL PRADO", Size = UDim2.new(1, -6, 0, 14), Position = UDim2.new(0, 3, 0, 22), TextColor3 = COL.green1, ZIndex = 9, strokeT = 2 })
+		end
+		local value = Config.creatureIncome(c.id, c.shiny, c.size, c.mut, c.ench) * Config.SellSeconds
+		local b = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 32), Position = UDim2.fromOffset(0, 118), BackgroundColor3 = WHITE, ZIndex = 6 }, cell)
+		corner(b, 8)
+		stroke(b, 2.5)
+		grad(b, COL.red1, COL.red2)
+		text(b, { Text = "VENDER $" .. fmt(value), Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), ZIndex = 7, strokeT = 2 })
+		pressable(b, function()
+			local res = Remotes.func("Sell"):InvokeServer(c.uid)
+			if res and res.ok then
+				UI.toast("+$" .. fmt(res.value) .. " por vender")
+				Sounds.play("coin", 0.8)
+			elseif res and res.msg then
+				UI.toast(res.msg, COL.red1)
+			end
+		end)
+	end
+end
+
+-- Tienda de VARITAS: catálogo, cada una más cara y con más suerte
+local wandList: ScrollingFrame
+local function rebuildWands()
+	local data = State.data
+	if not data then
+		return
+	end
+	clear(wandList)
+	if not wandList:FindFirstChildOfClass("UIListLayout") then
+		new("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, wandList)
+		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingRight = UDim.new(0, 10) }, wandList)
+	end
+	for i, w in Config.Wands do
+		local owned = data.wands and data.wands[tostring(i)]
+		local equipped = data.wand == i
+		local row = new("Frame", { Size = UDim2.new(1, 0, 0, 78), BackgroundColor3 = COL.tile, LayoutOrder = i, ZIndex = 4 }, wandList)
+		corner(row, 12)
+		stroke(row, 3)
+		grad(row, w.color:Lerp(COL.tile, 0.65), COL.tile)
+		-- dibujo de la varita: palo + punta de su color
+		local stick = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 39), Size = UDim2.fromOffset(8, 56), Rotation = 35, BackgroundColor3 = hex("6b4428"), ZIndex = 6 }, row)
+		corner(stick, 4)
+		stroke(stick, 2)
+		local tip = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(58, 18), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = w.color, ZIndex = 7 }, row)
+		corner(tip, 999)
+		stroke(tip, 2)
+		text(row, { Text = w.name, Size = UDim2.new(1, -320, 0, 30), Position = UDim2.fromOffset(84, 10), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+		text(row, { Text = string.format("🍀 Suerte x%.2f", w.luck), Size = UDim2.new(1, -320, 0, 22), Position = UDim2.fromOffset(84, 44), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = COL.green1, ZIndex = 6, strokeT = 2 })
+		local label = if equipped then "EQUIPADA" elseif owned then "EQUIPAR" else "💵 " .. fmt(w.price)
+		greenButton(row, label, UDim2.fromOffset(190, 50), UDim2.new(1, -204, 0, 14), not equipped and (owned or data.coins >= w.price), function()
+			if equipped then
+				return
+			end
+			local res = Remotes.func("Wand"):InvokeServer(i)
+			if res and res.ok then
+				UI.toast(if owned then "🪄 " .. w.name .. " equipada" else "🪄 ¡Has comprado la " .. w.name .. "!")
+				Sounds.play(if owned then "click" else "levelup", 0.8)
+			elseif res and res.msg then
+				UI.toast(res.msg, COL.red1)
+			end
+		end)
 	end
 end
 
@@ -716,7 +872,7 @@ local function rebuildBag()
 	end
 	clear(bagList)
 	if not bagList:FindFirstChildOfClass("UIGridLayout") then
-		new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 186), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, bagList)
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 152), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, bagList)
 		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, bagList)
 	end
 	local list = sortedCreatures(data)
@@ -762,18 +918,6 @@ local function rebuildBag()
 				Remotes.func("Unplace"):InvokeServer(c.uid)
 			else
 				placeThing("creature", c.uid)
-			end
-		end)
-		local value = Config.creatureIncome(c.id, c.shiny, c.size, c.mut) * Config.SellSeconds
-		local b = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 30), Position = UDim2.fromOffset(0, 154), BackgroundColor3 = WHITE, ZIndex = 6 }, cell)
-		corner(b, 8)
-		stroke(b, 2.5)
-		grad(b, COL.red1, COL.red2)
-		text(b, { Text = "VENDER $" .. fmt(value), Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), ZIndex = 7, strokeT = 2 })
-		pressable(b, function()
-			local res = Remotes.func("Sell"):InvokeServer(c.uid)
-			if res and res.ok then
-				UI.toast("+$" .. fmt(res.value) .. " por vender")
 			end
 		end)
 	end
@@ -841,19 +985,40 @@ local function buildWindows()
 	bagList = b
 	local _, ix = window("Index", "Índice de animales", "📖")
 	indexList = ix
+	local _, up = window("Upgrade", "Mejorar", "⬆️")
+	upgradeList = up
+	local _, sl = window("Sell", "Vender", "💵")
+	sellList = sl
+	local _, wl = window("Wands", "Varitas", "🪄")
+	wandList = wl
+	local builders = { Shop = rebuildShop, Bag = rebuildBag, Index = rebuildIndex, Upgrade = rebuildUpgrade, Sell = rebuildSell, Wands = rebuildWands }
 	for name, g in screens do
 		g:GetPropertyChangedSignal("Enabled"):Connect(function()
 			if g.Enabled then
-				if name == "Shop" then
-					rebuildShop()
-				elseif name == "Bag" then
-					rebuildBag()
-				else
-					rebuildIndex()
-				end
+				Sounds.play("pop", 0.6, 1.1)
+				builders[name]()
 			end
 		end)
 	end
+	-- los carteles y las tiendas del mapa abren su ventana
+	World.setOpenHandler(function(kind: string, arg: string?)
+		if kind == "Upgrade" and arg then
+			upgradeKey = arg
+			if screens.Upgrade.Enabled then
+				rebuildUpgrade()
+			end
+		end
+		if not screens[kind].Enabled then
+			openScreen(kind)
+		end
+	end)
+	State.Changed:Connect(function()
+		for name, g in screens do
+			if g.Enabled and name ~= "Index" then
+				builders[name]()
+			end
+		end
+	end)
 end
 
 ----------------------------------------------------------------------
@@ -989,7 +1154,7 @@ local function update(dt: number)
 	elseif not reading and #(data.creatures or {}) > 0 and (data.income or 0) <= 0 then
 		guide("🐾 Toca tu criatura abajo para soltarla en el prado", nil)
 	elseif not reading and hasBagEgg(data) and placedEggCount(data) < (data.incubators or 2) then
-		guide("🥚 Toca el huevo de abajo para ponerlo en un nido", nil)
+		guide("🥚 Toca el huevo de abajo y déjalo en el suelo de tu recinto", nil)
 	elseif reading then
 		guide("", nil)
 	elseif (data.totalConjured or 0) == 0 and mana < 10 then
@@ -1020,12 +1185,6 @@ function UI.init()
 	World.setToast(UI.toast)
 	State.Changed:Connect(function()
 		rebuildHotbar()
-		if screens.Shop and screens.Shop.Enabled then
-			rebuildShop()
-		end
-		if screens.Bag and screens.Bag.Enabled then
-			rebuildBag()
-		end
 	end)
 	RunService.RenderStepped:Connect(update)
 end
