@@ -15,6 +15,7 @@ local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local ModelAnimator = require(ReplicatedStorage.Shared.ModelAnimator)
 local Fx = require(script.Parent.Fx)
+local Sounds = require(script.Parent.Sounds)
 
 local Hatch = {}
 
@@ -225,6 +226,8 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 			Color = ColorSequence.new(WHITE, rc), Shape = Enum.ParticleEmitterShape.Sphere,
 		}, sparkA)
 		local halo = Fx.ring(folder, CFrame.new(ground + Vector3.new(0, 0.3, 0)), h * 0.9, 0.6, rc)
+		Sounds.duck(0.15, 0.5)
+		local _, stopDrone = Sounds.loop("drone", 0.4)
 		local duration = 1.6 + level * 0.35
 		local t0 = os.clock()
 		local nextTick = 0
@@ -241,7 +244,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 			Fx.shake(k * k * (0.25 + level * 0.06))
 			if k > nextTick then
 				nextTick += 0.18 - k * 0.1
-				Fx.sound(0.7 + k * 0.9, 0.35)
+				Sounds.play("tick", 0.3, 0.8 + k * 0.8)
 			end
 			setEdges(rc, k * 0.22)
 			RunService.RenderStepped:Wait()
@@ -250,8 +253,9 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		-- 2) estalla: los trozos del huevo salen volando
 		doFlash(0.5, WHITE:Lerp(rc, 0.3))
 		Fx.shake(1 + level * 0.15)
-		Fx.sound(0.5, 0.9)
-		Fx.sound(1.4, 0.6)
+		stopDrone(0.1)
+		Sounds.play("crack", 1)
+		Sounds.play("boom", 0.7, 1.2)
 		Fx.shockwave(folder, center, rc, 30 + level * 8, 0.8)
 		Fx.groundWave(folder, ground + Vector3.new(0, 0.3, 0), rc, 22 + level * 4, 0.9)
 		Fx.burst(folder, center, { WHITE, rc }, 60 + level * 25, 45)
@@ -349,7 +353,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 			end
 			shown[idx] = true
 			render()
-			Fx.sound(1 + k * 0.05, 0.3)
+			Sounds.play("tick", 0.4, 1 + k * 0.04)
 			pop(nameL, 1.12, 0.15)
 		end
 		skip = false
@@ -366,7 +370,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		pop(rarityL, 0.3)
 		setEdges(rc, 0.28)
 		Fx.shake(0.4 + level * 0.12)
-		Fx.sound(1.2, 0.8)
+		Sounds.play(if level >= 4 then "excellent" else "chime", 0.9)
 		Fx.burst(folder, orbit.look, { rc, WHITE }, 40, 30)
 		local income = Config.creatureIncome(res.id, false, nil, nil)
 		incomeL.Text = "$" .. Config.formatNumber(income) .. "/s"
@@ -406,7 +410,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		end
 		if size.mult > 1 then
 			-- ¡crece de golpe!
-			Fx.sound(0.6, 0.9)
+			Sounds.play("boom", 0.8, 1.3)
 			showTag("¡" .. size.name .. "! x" .. size.mult, Color3.fromHex("ffe14a"))
 			tween(scaleV, 0.6, { Value = size.scale or 1 }, Enum.EasingStyle.Elastic)
 			Fx.shake(1.2 + size.mult * 0.05)
@@ -425,7 +429,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		end
 		if mut.color then
 			-- se tiñe con un estallido del color de la mutación
-			Fx.sound(1.6, 0.8)
+			Sounds.play("star", 0.9)
 			showTag("¡" .. mut.name .. "! x" .. mut.mult, mut.color)
 			-- mismo modelo con la mutación: copiamos sus colores pieza a pieza (mismo orden)
 			local m2 = CreatureModel.build(res.id, false, baseScale, res.mut)
@@ -461,7 +465,7 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 			skip = false
 		end
 		if res.shiny then
-			Fx.sound(1.8, 0.7)
+			Sounds.play("star", 0.8, 1.3)
 			showTag("¡BRILLANTE! x" .. Config.ShinyMultiplier, Color3.fromHex("fff27a"))
 			Fx.burst(folder, orbit.look, { Color3.fromHex("fff27a"), WHITE }, 60, 30)
 			Fx.shake(0.8)
@@ -482,6 +486,8 @@ function Hatch.play(eggCF: CFrame, res: { [string]: any }, inside: Vector3?)
 		end
 
 		doFlash(0.6)
+		Sounds.play("whoosh", 0.6)
+		Sounds.duck(1, 1.5)
 		task.wait(0.15)
 		orbitConn:Disconnect()
 		animConn:Disconnect()

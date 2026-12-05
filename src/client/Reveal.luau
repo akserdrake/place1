@@ -46,21 +46,9 @@ local function corner(parent: Instance, radius: number?)
 	new("UICorner", { CornerRadius = if radius then UDim.new(0, radius) else UDim.new(1, 0) }, parent)
 end
 
+local Sounds = require(script.Parent.Sounds)
 local function sound(pitch: number, volume: number?)
-	local s = new("Sound", {
-		SoundId = "rbxasset://sounds/electronicpingshort.wav",
-		PlaybackSpeed = pitch,
-		Volume = volume or 0.6,
-	}, SoundService)
-	s:Play()
-	s.Ended:Once(function()
-		s:Destroy()
-	end)
-	task.delay(4, function()
-		if s.Parent then
-			s:Destroy()
-		end
-	end)
+	Sounds.play("click", (volume or 0.6) * 0.8, pitch)
 end
 
 local function rarityOf(id: string)

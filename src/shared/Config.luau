@@ -101,21 +101,21 @@ export type World = {
 Config.Worlds = {
 	{ name = "Bosque Encantado", color = rgb(90, 220, 110), sky = rgb(30, 70, 45), pass = 1, need = 0, hatch = 15,
 		egg = { rgb(140, 240, 120), rgb(255, 255, 255) }, spawns = { ZorroArcano = 55, ConejoMusgo = 40, BuhoLunar = 5 } },
-	{ name = "Cueva de Cristal", color = rgb(110, 200, 255), sky = rgb(30, 40, 90), pass = 0.6, need = 30, hatch = 40,
+	{ name = "Cueva de Cristal", color = rgb(110, 200, 255), sky = rgb(30, 40, 90), pass = 0.55, need = 400, hatch = 40,
 		egg = { rgb(110, 220, 255), rgb(180, 100, 255) }, spawns = { AjoloteCristal = 60, BuhoLunar = 30, PinguinoGema = 10 } },
-	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.5, need = 200, hatch = 90,
+	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.45, need = 3500, hatch = 90,
 		egg = { rgb(255, 90, 30), rgb(255, 220, 60) }, spawns = { PandaBrasa = 55, PinguinoGema = 35, PatoIgneo = 10 } },
-	{ name = "Abismo", color = rgb(40, 90, 230), sky = rgb(5, 10, 30), pass = 0.45, need = 1200, hatch = 180,
+	{ name = "Abismo", color = rgb(40, 90, 230), sky = rgb(5, 10, 30), pass = 0.38, need = 30000, hatch = 180,
 		egg = { rgb(30, 50, 150), rgb(0, 255, 210) }, spawns = { AjoloteAbisal = 55, PatoIgneo = 38, BuhoSombrio = 7 } },
-	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.4, need = 7000, hatch = 360,
+	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.32, need = 220000, hatch = 360,
 		egg = { rgb(255, 230, 120), rgb(255, 255, 255) }, spawns = { ZorroAstral = 60, ConejoAurora = 32, BuhoSombrio = 8 } },
-	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.35, need = 40000, hatch = 720,
+	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.26, need = 1500000, hatch = 720,
 		egg = { rgb(40, 20, 60), rgb(200, 80, 255) }, spawns = { PandaVacio = 80, PinguinoEterno = 20 } },
-	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.3, need = 250000, hatch = 1500,
+	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.2, need = 8000000, hatch = 1500,
 		egg = { rgb(255, 255, 255), rgb(255, 60, 220) }, spawns = { PinguinoEterno = 50, PatoPrimordial = 50 } },
 } :: { World }
 
-Config.MaxPass = 0.92
+Config.MaxPass = 0.85
 
 ----------------------------------------------------------------------
 -- Maná = fuerza. Se gana leyendo el Grimorio (también AFK) y canalizando (activo).
@@ -123,18 +123,34 @@ Config.MaxPass = 0.92
 Config.Book = {
 	range = 14, -- distancia máxima al atril para seguir leyendo
 	perSecond = 1, -- maná por segundo leyendo (nivel 0)
-	perLevel = 0.6, -- +60 % por nivel del Grimorio
+	perLevel = 0.5, -- +50 % por nivel del Grimorio
 	-- Multiplicadores: mientras lees aparecen burbujas (x1.25, x1.5, x2, x3); al tocarlas el maná
 	-- por segundo se multiplica (se acumulan) hasta un máximo, y poco a poco vuelve a x1.
 	bubbleEvery = { 2.2, 3.6 }, -- segundos entre burbujas
 	bubbleLife = 3.2, -- segundos que dura una burbuja antes de desaparecer
 	bubbles = { { mult = 1.25, weight = 50 }, { mult = 1.5, weight = 30 }, { mult = 2, weight = 14 }, { mult = 3, weight = 6 } },
-	maxMult = 25, -- tope del multiplicador
+	maxMult = 15, -- tope del multiplicador
 	holdSeconds = 6, -- tiempo que se mantiene el multiplicador tras la última burbuja
 	decayPerSecond = 0.35, -- luego cae un 35 % por segundo hacia x1
 }
 
 Config.ConjureCooldown = 1.5
+
+-- Bolsa de huevos (conjurados sin colocar todavía)
+Config.EggBag = 24
+
+-- Medidor de fuerza al conjurar: una barra sube y baja; si paras justo arriba, la tirada es más fuerte
+Config.PowerMeter = {
+	period = 0.9, -- segundos de una subida + bajada
+	perfect = 0.94, -- a partir de aquí cuenta como "¡PERFECTO!"
+	maxLuck = 1.6, -- suerte extra en lo más alto (x1.6)
+}
+
+-- Recompensa por completar un mundo (descubrir todas sus criaturas)
+Config.WorldReward = {
+	incomeBonus = 0.15, -- +15 % de dinero para siempre por cada mundo completado
+	coins = { 300, 3000, 30000, 300000, 3000000, 30000000, 300000000 },
+}
 
 ----------------------------------------------------------------------
 -- Incubadoras
@@ -147,11 +163,11 @@ Config.Incubators = { base = 2, max = 8 }
 export type Upgrade = { name: string, description: string, icon: string, maxLevel: number, baseCost: number, growth: number }
 
 Config.Upgrades = {
-	wand = { name = "Varita", description = "+20 % de suerte en los portales", icon = "🪄", maxLevel = 25, baseCost = 60, growth = 1.7 },
-	book = { name = "Grimorio", description = "+60 % de maná al leer", icon = "📖", maxLevel = 25, baseCost = 40, growth = 1.65 },
-	incubator = { name = "Nido", description = "+1 huevo a la vez en tu recinto", icon = "🥚", maxLevel = 6, baseCost = 150, growth = 3 },
-	warmth = { name = "Calor mágico", description = "Los huevos eclosionan un 10 % antes", icon = "🔥", maxLevel = 8, baseCost = 300, growth = 2.2 },
-	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "🌿", maxLevel = 5, baseCost = 250, growth = 2.5 },
+	wand = { name = "Varita", description = "+15 % de suerte en los portales", icon = "🪄", maxLevel = 25, baseCost = 250, growth = 2 },
+	book = { name = "Rincón de lectura", description = "+50 % de maná al leer · cada 5 niveles cambia de aspecto", icon = "📖", maxLevel = 25, baseCost = 120, growth = 1.85 },
+	incubator = { name = "Nido", description = "+1 huevo a la vez en tu recinto", icon = "🥚", maxLevel = 6, baseCost = 600, growth = 3.5 },
+	warmth = { name = "Calor mágico", description = "Los huevos eclosionan un 10 % antes", icon = "🔥", maxLevel = 8, baseCost = 900, growth = 2.5 },
+	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "🌿", maxLevel = 5, baseCost = 1000, growth = 3 },
 } :: { [string]: Upgrade }
 
 Config.UpgradeOrder = { "book", "wand", "incubator", "warmth", "pedestal" }
@@ -191,7 +207,7 @@ function Config.variantTag(size: string?, mut: string?, shiny: boolean?): string
 end
 
 function Config.wandLuck(level: number): number
-	return 1 + level * 0.2
+	return 1 + level * 0.15
 end
 
 function Config.manaRate(bookLevel: number): number
@@ -215,7 +231,7 @@ function Config.power(mana: number, need: number): number
 	if need <= 0 then
 		return 1
 	end
-	return math.clamp((mana / need) ^ 0.6, 0, 2.5)
+	return math.clamp((mana / need) ^ 0.5, 0, 2)
 end
 
 -- Probabilidad de pasar el portal hacia el mundo i

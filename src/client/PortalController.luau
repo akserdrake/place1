@@ -24,6 +24,7 @@ local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local State = require(script.Parent.State)
 local PW = require(script.Parent.PortalWorlds)
 local Fx = require(script.Parent.Fx)
+local Sounds = require(script.Parent.Sounds)
 
 local PortalController = {}
 
@@ -105,11 +106,7 @@ local function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, 
 end
 
 local function sound(pitch: number, volume: number?)
-	local s = new("Sound", { SoundId = "rbxasset://sounds/electronicpingshort.wav", PlaybackSpeed = pitch, Volume = volume or 0.5 }, SoundService)
-	s:Play()
-	task.delay(3, function()
-		s:Destroy()
-	end)
+	Sounds.play("click", (volume or 0.5) * 0.8, pitch)
 end
 
 -- espera que se corta si el jugador pulsa "saltar"
@@ -306,15 +303,25 @@ local function tintCC(): ColorCorrectionEffect
 	return cc :: ColorCorrectionEffect
 end
 
-local function setWorldLook(i: number)
+local function setWorldLook(i: number, instant: boolean?)
 	local t = PW.Themes[i]
 	local w = Config.Worlds[i]
+	local d = if instant then 0 else 0.4
 	local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-	if atm then
-		tween(atm, 0.4, { Color = t.fog, Decay = t.fog:Lerp(Color3.new(0, 0, 0), 0.4), Density = 0.1, Haze = 0, Glare = 0, Offset = 0 })
+	local function set(obj: Instance, props: { [string]: any })
+		if instant then
+			for k, v in props do
+				(obj :: any)[k] = v
+			end
+		else
+			tween(obj, d, props)
+		end
 	end
-	tween(tintCC(), 0.4, { TintColor = WHITE:Lerp(w.color, 0.12), Saturation = 0.25, Contrast = 0.08 })
-	tween(Lighting, 0.4, { Ambient = t.ambient, OutdoorAmbient = t.ambient })
+	if atm then
+		set(atm, { Color = t.fog, Decay = t.fog:Lerp(Color3.new(0, 0, 0), 0.4), Density = 0.1, Haze = 0, Glare = 0, Offset = 0 })
+	end
+	set(tintCC(), { TintColor = WHITE:Lerp(w.color, 0.12), Saturation = 0.25, Contrast = 0.08 })
+	set(Lighting, { Ambient = t.ambient, OutdoorAmbient = t.ambient })
 	Lighting.ClockTime = t.clock
 end
 
@@ -460,15 +467,15 @@ type Flight = { land: Vector3, orb: Part, temp: Folder }
 local function enterPortal()
 	local portal = workspace:FindFirstChild("Map") and (workspace :: any).Map:FindFirstChild("Portal")
 	local home = portal and (portal :: Model).PrimaryPart
+	Sounds.play("whoosh", 0.9)
+	Sounds.duck(0.25, 0.6)
 	if home then
 		local p = (home :: BasePart).Position
 		local side = if camera.CFrame.Position.Z >= p.Z then 1 else -1
 		moveCamera(CFrame.lookAt(p + Vector3.new(0, 3, 30 * side), p), 0.35, Enum.EasingStyle.Quad)
-		sound(0.6, 0.6)
 		tween(camera, 0.45, { FieldOfView = 100 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		moveCamera(CFrame.lookAt(p + Vector3.new(0, 0, 1 * side), p - Vector3.new(0, 0, 10 * side)), 0.45, Enum.EasingStyle.Quad)
 	end
-	doFlash(0.7, Config.Worlds[1].color:Lerp(WHITE, 0.6))
 end
 
 local function gatePulse(temp: Instance, i: number, strong: boolean)
@@ -477,40 +484,115 @@ local function gatePulse(temp: Instance, i: number, strong: boolean)
 		return
 	end
 	-- onda expansiva y destello del portal (efecto temporal: el portal sigue ahí)
-	local wave = part(temp, Vector3.new(0.6, 6, 6), g.cf * CFrame.Angles(0, math.rad(90), 0), g.color:Lerp(WHITE, 0.4), Enum.Material.Neon, Enum.PartType.Cylinder)
-	wave.Transparency = 0.15
-	tween(wave, 0.55, { Size = Vector3.new(0.3, if strong then 110 else 70, if strong then 110 else 70), Transparency = 1 }, Enum.EasingStyle.Quart)
+	Fx.groundWave(temp, g.cf.Position, g.color, if strong then 60 else 36, 0.6)
+	local r = Fx.ring(temp, g.cf * CFrame.Angles(math.rad(90), 0, 0), PW.GATE_R, 2.4, g.color:Lerp(WHITE, 0.4))
+	local v = new("NumberValue", { Value = PW.GATE_R })
+	v.Changed:Connect(function(x)
+		Fx.setRingRadius(r, x)
+		Fx.setRingColor(r, g.color:Lerp(WHITE, 0.4), math.clamp((x - PW.GATE_R) / 30, 0, 1))
+	end)
+	tween(v, 0.6, { Value = PW.GATE_R + 30 }, Enum.EasingStyle.Quart)
+	task.delay(0.65, function()
+		r:Destroy()
+		v:Destroy()
+	end)
 	g.membrane.Transparency = 0
 	tween(g.membrane, 0.5, { Transparency = 0.45 })
+end
+
+-- El borde del portal se va encendiendo: si da la vuelta entera (100 %) se abre.
+-- Cuanto más probable es pasar, más rápido se llena; el portal que no se abre se queda corto.
+local function fillGate(i: number, chance: number, passes: boolean): boolean
+	local g = PW.gate(i)
+	if not g then
+		return passes
+	end
+	local n = #g.ring
+	for _, p in g.ring do
+		p.Color = Color3.fromRGB(55, 55, 70)
+	end
+	g.membrane.Transparency = 0.8
+	local target = if passes then 1 else math.clamp(chance * (0.75 + math.random() * 0.2), 0.08, 0.93)
+	local dur = math.clamp(0.25 + (1 - chance) ^ 1.5 * 2.2, 0.25, 2.4)
+	if skip then
+		dur = 0.12
+	end
+	chanceLabel.Text = string.format("%d %%", math.floor(chance * 100 + 0.5))
+	chanceLabel.Visible = true
+	local _, stopHum = Sounds.loop("energy", 0.35, 0.9 + i * 0.05)
+	local lit = 0
+	local t0 = os.clock()
+	while true do
+		local k = math.clamp((os.clock() - t0) / dur, 0, 1)
+		-- se frena al final si no va a pasar (suspense)
+		local eased = if passes then k else 1 - (1 - k) ^ 2.4
+		local f = eased * target
+		local want = math.floor(f * n + 0.5)
+		while lit < want do
+			lit += 1
+			local p = g.ring[lit]
+			p.Color = WHITE
+			tween(p, 0.25, { Color = g.color })
+			if lit % 4 == 0 then
+				Sounds.play("click", 0.35, 0.9 + lit / n * 1.1)
+			end
+		end
+		chanceLabel.Text = string.format("%d %%", math.floor(f * 100 + 0.5))
+		g.membrane.Transparency = 0.8 - f * 0.5
+		if k >= 1 then
+			break
+		end
+		RunService.RenderStepped:Wait()
+	end
+	stopHum(0.2)
+	if passes then
+		Sounds.play("star", 0.7, 1 + i * 0.06)
+		return true
+	end
+	-- se queda corto: parpadea y se apaga
+	for k = 1, 3 do
+		for j = 1, lit do
+			g.ring[j].Color = if k % 2 == 1 then Color3.fromRGB(70, 70, 85) else g.color
+		end
+		task.wait(0.12)
+	end
+	for j = 1, lit do
+		tween(g.ring[j], 0.8, { Color = Color3.fromRGB(55, 55, 70) })
+	end
+	return false
 end
 
 local function flight(result: { [string]: any }, temp: Folder): Flight
 	local depth = result.depth :: number
 	local floorY = PW.floorY()
 	local flyY = floorY + 10
-	local startZ = PW.gateZ(1) + 70
+	-- empezamos YA dentro del mundo 1 (justo al salir del portal de entrada), sin vacío
+	local startZ = PW.gateZ(1) - 8
 	local ch = (result.chances and result.chances[depth + 1]) or 0
-	local approachZ, landZ
+	local landZ
 	if depth < NWORLDS then
-		local gz = PW.gateZ(depth + 1)
-		approachZ = gz + 14
-		landZ = gz + 28 + (1 - ch) * 70
+		landZ = PW.gateZ(depth + 1) + 28 + (1 - ch) * 50
 	else
-		approachZ = PW.gateZ(NWORLDS + 1) + 70
-		landZ = approachZ
+		landZ = PW.gateZ(NWORLDS + 1) + 70
 	end
 
+	setWorldLook(1, true)
 	local orb, orbEm = makeOrb(temp, Config.Worlds[1].color)
 	local motes, motesEm = makeMotes(temp)
 	camBase = CFrame.lookAt(Vector3.new(0, flyY + 6, startZ + 26), Vector3.new(0, flyY, startZ - 30))
-	camera.FieldOfView = 80
-	setWorldLook(1)
+	camera.FieldOfView = 85
+	doFlash(0.2, Config.Worlds[1].color:Lerp(WHITE, 0.5))
+	flash.BackgroundTransparency = 0.35
+	gatePulse(temp, 1, true)
+	Sounds.play("boom", 0.6, 1.2)
+	local _, stopWind = Sounds.loop("wind", 0.55)
 	banner.Visible = true
 	speedLines.Visible = true
 	vignette.Visible = true
 	tapLabel.Text = "Toca para saltar"
 	tapLabel.Visible = true
 	progress.Visible = true
+	lightDot(1)
 
 	local lineConn = RunService.RenderStepped:Connect(function()
 		for _, holder in speedLines:GetChildren() do
@@ -522,107 +604,88 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 	end)
 
 	local z = startZ
-	local v = 40
+	local v = 60
 	local world = 0
-	local passed = 0
 	local t0 = os.clock()
 	local smooth = camBase
-	while z > approachZ do
-		local dt = RunService.RenderStepped:Wait()
-		if skip then
-			z = approachZ
+	local function setWorld(wi: number)
+		if wi == world then
+			return
 		end
-		local left = z - approachZ
-		local target = if left < 120 and depth < NWORLDS then math.max(45, left * 1.6) else 240
-		v += (target - v) * math.min(1, dt * 2.2)
-		z = math.max(approachZ, z - v * dt)
-		local t = os.clock() - t0
-		local pos = Vector3.new(math.sin(t * 1.7) * 4, flyY + math.sin(t * 2.6) * 1.5, z)
-		orb.CFrame = CFrame.new(pos)
-		-- cámara detrás del orbe, suavizada
-		local want = CFrame.lookAt(pos + Vector3.new(0, 5, 24), pos + Vector3.new(0, 0.5, -40))
-		smooth = smooth:Lerp(want, math.min(1, dt * 6))
-		camBase = smooth
-		camera.FieldOfView = 70 + math.clamp(v / 240, 0, 1) * 30
-		roll = math.sin(t * 1.3) * 0.05
-		motes.CFrame = CFrame.new(pos + Vector3.new(0, 4, -20))
-		-- portales cruzados
-		while passed < depth and z <= PW.gateZ(passed + 1) do
-			passed += 1
-			gatePulse(temp, passed, true)
-			lightDot(passed)
+		world = wi
+		local w = Config.Worlds[wi]
+		setWorldLook(wi, false)
+		bannerName.Text = string.format("MUNDO %d · %s", wi, w.name:upper())
+		bannerName.TextColor3 = w.color:Lerp(WHITE, 0.4)
+		pop(banner, 1.3)
+		orb.Color = w.color:Lerp(WHITE, 0.5)
+		;(orb:FindFirstChildOfClass("PointLight") :: PointLight).Color = w.color
+		orbEm.Color = ColorSequence.new(w.color)
+		motesEm.Color = ColorSequence.new(PW.Themes[wi].motes)
+	end
+	-- vuela hasta zTarget frenando al final (o a toda velocidad si stopAt = false)
+	local function flyTo(zTarget: number, brake: boolean)
+		while z > zTarget + 0.05 do
+			local dt = RunService.RenderStepped:Wait()
+			local left = z - zTarget
+			local target = if skip then 900 elseif brake and left < 90 then math.max(30, left * 2.2) else 230
+			v += (target - v) * math.min(1, dt * 2.5)
+			z = math.max(zTarget, z - v * dt)
+			local t = os.clock() - t0
+			local pos = Vector3.new(math.sin(t * 1.7) * 4, flyY + math.sin(t * 2.6) * 1.5, z)
+			orb.CFrame = CFrame.new(pos)
+			local want = CFrame.lookAt(pos + Vector3.new(0, 5, 24), pos + Vector3.new(0, 0.5, -40))
+			smooth = smooth:Lerp(want, math.min(1, dt * 6))
+			camBase = smooth
+			camera.FieldOfView = 70 + math.clamp(v / 230, 0, 1) * 30
+			roll = math.sin(t * 1.3) * 0.05
+			motes.CFrame = CFrame.new(pos + Vector3.new(0, 4, -20))
+			local wi = math.clamp(math.floor((PW.gateZ(1) - z) / PW.LENGTH) + 1, 1, NWORLDS)
+			setWorld(wi)
+			bannerDist.Text = Config.formatNumber(math.max(0, startZ - z)) .. " m"
+		end
+	end
+
+	-- de portal en portal: el orbe espera delante de cada uno mientras se carga
+	local passedAll = true
+	for gi = 2, math.min(depth + 1, NWORLDS) do
+		flyTo(PW.gateZ(gi) + 16, true)
+		local gch = (result.chances and result.chances[gi]) or 0.5
+		local passes = gi <= depth
+		camBase = camBase:Lerp(CFrame.lookAt(orb.Position + Vector3.new(8, 6, 34), PW.gateZ(gi) * Vector3.zAxis + Vector3.new(0, flyY + 6, 0)), 0.6)
+		fillGate(gi, gch, passes)
+		if passes then
+			gatePulse(temp, gi, true)
+			lightDot(gi)
 			if not skip then
-				doFlash(0.35, Config.Worlds[passed].color:Lerp(WHITE, 0.5))
-				sound(0.9 + passed * 0.12, 0.6)
-				shakeAmp = 0.6 + passed * 0.08
+				doFlash(0.3, Config.Worlds[gi].color:Lerp(WHITE, 0.5))
+				shakeAmp = 0.6 + gi * 0.08
 			end
+			Sounds.play("swish", 0.8, 1 + gi * 0.05)
+			v = 120
+		else
+			passedAll = false
 		end
-		-- mundo en el que estamos
-		local wi = math.clamp(math.floor((PW.gateZ(1) - z) / PW.LENGTH) + 1, 1, depth)
-		if z > PW.gateZ(1) then
-			wi = 1
-		end
-		if wi ~= world then
-			world = wi
-			local w = Config.Worlds[wi]
-			setWorldLook(wi)
-			bannerName.Text = string.format("MUNDO %d · %s", wi, w.name:upper())
-			bannerName.TextColor3 = w.color:Lerp(WHITE, 0.4)
-			pop(banner, 1.3)
-			orb.Color = w.color:Lerp(WHITE, 0.5)
-			;(orb:FindFirstChildOfClass("PointLight") :: PointLight).Color = w.color
-			orbEm.Color = ColorSequence.new(w.color)
-			motesEm.Color = ColorSequence.new(PW.Themes[wi].motes)
-		end
-		bannerDist.Text = Config.formatNumber(math.max(0, startZ - z)) .. " m"
+	end
+	if passedAll and depth == NWORLDS then
+		flyTo(landZ + 1, true)
 	end
 	lineConn:Disconnect()
 	speedLines.Visible = false
-	for i = passed + 1, depth do
-		lightDot(i)
-	end
-	if world ~= depth then
-		setWorldLook(depth)
-		local w = Config.Worlds[depth]
-		bannerName.Text = string.format("MUNDO %d · %s", depth, w.name:upper())
-	end
+	stopWind(0.6)
 	skip = false
 
-	-- 2b. El portal siguiente intenta abrirse… y rechaza la energía
+	-- 2b. el portal que no se abrió escupe la energía: sale despedida y cae
 	local orbPos = orb.Position
 	if depth < NWORLDS then
-		local g = PW.gate(depth + 1)
 		tapLabel.Visible = false
-		camBase = CFrame.lookAt(orbPos + Vector3.new(16, 7, 46), (g and g.cf.Position or orbPos) + Vector3.new(0, -4, 0))
 		tween(camera, 0.5, { FieldOfView = 70 })
-		chanceLabel.Text = string.format("¿Se abrirá?  ·  %d %%", math.floor(ch * 100 + 0.5))
-		chanceLabel.Visible = true
-		pop(chanceLabel, 0.4)
-		if g then
-			for k = 1, 3 do
-				g.membrane.Transparency = 0.02
-				orb.Size = Vector3.one * 4.2
-				tween(orb, 0.2, { Size = Vector3.one * 3.2 })
-				sound(0.45 + k * 0.08, 0.7)
-				shakeAmp = 0.35 + k * 0.1
-				task.wait(0.16)
-				tween(g.membrane, 0.22, { Transparency = 0.5 })
-				task.wait(0.22 + k * 0.06)
-			end
-			-- se cierra: el aro se apaga un momento y escupe el orbe
-			for _, p in g.ring do
-				p.Color = Color3.fromRGB(70, 70, 85)
-				tween(p, 1.2, { Color = g.color })
-			end
-			g.membrane.Transparency = 1
-			tween(g.membrane, 1.2, { Transparency = 0.45 })
-			gatePulse(temp, depth + 1, false)
-		end
 		sound(0.35, 0.8)
+		Sounds.play("boom", 0.5, 0.8)
 		shakeAmp = 1
 		chanceLabel.Text = string.format("Se cerró · tenías un %d %% · ¡más MANÁ = más fuerza!", math.floor(ch * 100 + 0.5))
-		-- el orbe sale despedido hacia atrás en parábola y cae
-		local from = orb.Position
+		gatePulse(temp, depth + 1, false)
+		local from = orbPos
 		local to = Vector3.new(math.random(-8, 8), floorY + 1.6, landZ)
 		local dur = 0.75
 		local s0 = os.clock()
@@ -640,10 +703,8 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 		-- ¡Último mundo! La energía llega hasta el final y cae
 		doFlash(0.8, Color3.fromRGB(255, 230, 160))
 		shakeAmp = 1.2
-		local from = orb.Position
 		local to = Vector3.new(0, floorY + 1.6, landZ)
 		tween(orb, 0.5, { CFrame = CFrame.new(to) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-		local _ = from
 		task.wait(0.5)
 	end
 	orbEm.Enabled = false
@@ -719,6 +780,7 @@ local function summon(fl: Flight, result: { [string]: any })
 	tapLabel.Visible = true
 	swait(0.6)
 
+	local _, stopDrone = Sounds.loop("drone", 0.35)
 	-- B) Círculo mágico de LUZ: anillos curvos que se encienden y giran, estrella que se dibuja
 	local circle = new("Folder", { Name = "Circle" }, temp)
 	local gcf = CFrame.new(ground + Vector3.new(0, 0.25, 0))
@@ -898,6 +960,9 @@ local function summon(fl: Flight, result: { [string]: any })
 	end
 	swait(0.5)
 
+	stopDrone(0.3)
+	Sounds.play("boom", 0.9)
+	Sounds.play("whoosh", 0.7, 1.3)
 	-- D) Rayo del cielo sobre el núcleo
 	local beamCol = part(temp, Vector3.new(400, 0.5, 0.5), CFrame.new(ground + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.rad(90)), rc:Lerp(WHITE, 0.6), Enum.Material.Neon, Enum.PartType.Cylinder)
 	beamCol.Transparency = 0.1
@@ -995,6 +1060,7 @@ local function summon(fl: Flight, result: { [string]: any })
 		tween(camera, 1, { FieldOfView = 68 })
 	end)
 
+	Sounds.play("chime", 0.8)
 	-- F) Variantes: el huevo CRECE (tamaño) y se TIÑE (mutación), con golpes de cámara
 	swait(1.45)
 	skip = false
@@ -1010,6 +1076,7 @@ local function summon(fl: Flight, result: { [string]: any })
 		local target = math.sqrt(sizeV.scale or 1) * 1.25
 		bigText("¡" .. sizeV.name .. "!  x" .. sizeV.mult, Color3.fromHex("ffe14a"))
 		tween(scaleV, 0.8, { Value = target }, Enum.EasingStyle.Elastic)
+		Sounds.play("boom", 0.7, 1.4)
 		shakeAmp = 1.2 + sizeV.mult * 0.03
 		doFlash(0.3, Color3.fromHex("fff2a0"))
 		Fx.shockwave(temp, center, Color3.fromHex("ffe14a"), 26 * target, 0.7)
@@ -1047,6 +1114,7 @@ local function summon(fl: Flight, result: { [string]: any })
 			end
 		end
 		doFlash(0.45, mutV.color)
+		Sounds.play("star", 0.8)
 		shakeAmp = 1.3
 		Fx.burst(temp, center, { mutV.color, WHITE }, 90, 45)
 		Fx.shockwave(temp, center, mutV.color, 40, 0.8)
@@ -1175,6 +1243,7 @@ end
 ----------------------------------------------------------------------
 local function cleanup(oldFov: number)
 	active = false
+	Sounds.duck(1, 1.5)
 	skip = false
 	stopCamera()
 	restoreLook()
@@ -1231,16 +1300,113 @@ local function run(result: { [string]: any })
 	cleanup(if oldFov > 1 then oldFov else 70)
 end
 
+----------------------------------------------------------------------
+-- Medidor de fuerza: una barra sube y baja; para justo arriba y la tirada es más fuerte
+----------------------------------------------------------------------
+local meterActive = false
+local meterClicked = false
+local meterGui: Frame
+
+local function buildMeter()
+	meterGui = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(220, 360), BackgroundTransparency = 1, Visible = false, ZIndex = 60 }, gui)
+	local fit = new("UIScale", {}, meterGui)
+	local function doFit()
+		fit.Scale = math.clamp(camera.ViewportSize.Y / 900, 0.6, 1.1)
+	end
+	doFit()
+	camera:GetPropertyChangedSignal("ViewportSize"):Connect(doFit)
+	local bar = new("Frame", { Name = "Bar", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(70, 300), BackgroundColor3 = WHITE, ZIndex = 61 }, meterGui)
+	new("UICorner", { CornerRadius = UDim.new(0, 35) }, bar)
+	new("UIStroke", { Thickness = 5, Color = Color3.new(0, 0, 0) }, bar)
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromHex("5cff4a")), ColorSequenceKeypoint.new(0.08, Color3.fromHex("8cff5a")),
+			ColorSequenceKeypoint.new(0.4, Color3.fromHex("ffe14a")), ColorSequenceKeypoint.new(0.75, Color3.fromHex("ff8a2a")),
+			ColorSequenceKeypoint.new(1, Color3.fromHex("ff3a3a")),
+		}),
+	}, bar)
+	-- zona perfecta arriba
+	local zone = new("Frame", { Size = UDim2.new(1, 0, 0.06, 0), BackgroundColor3 = WHITE, BackgroundTransparency = 0.55, ZIndex = 62 }, bar)
+	new("UICorner", { CornerRadius = UDim.new(0, 35) }, zone)
+	local ind = new("Frame", { Name = "Ind", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 1), Size = UDim2.new(1, 26, 0, 14), BackgroundColor3 = WHITE, ZIndex = 63 }, bar)
+	new("UICorner", { CornerRadius = UDim.new(0, 7) }, ind)
+	new("UIStroke", { Thickness = 3, Color = Color3.new(0, 0, 0) }, ind)
+	local val = new("TextLabel", { Name = "Val", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(1, 14, 1, 0), Size = UDim2.fromOffset(90, 40), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = WHITE, Text = "", ZIndex = 63 }, bar)
+	new("UIStroke", { Thickness = 3 }, val)
+	local hint = new("TextLabel", { Name = "Hint", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 312), Size = UDim2.fromOffset(340, 40), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = WHITE, Text = "¡Toca para lanzar!", ZIndex = 63 }, meterGui)
+	new("UIStroke", { Thickness = 3 }, hint)
+end
+
+-- Muestra la barra hasta que el jugador toca (o pasan 8 s). Devuelve cuándo tocó.
+local function runMeter(charge: { [string]: any })
+	meterActive = true
+	meterClicked = false
+	meterGui.Visible = true
+	local bar = meterGui:FindFirstChild("Bar") :: Frame
+	local ind = bar:FindFirstChild("Ind") :: Frame
+	local val = bar:FindFirstChild("Val") :: TextLabel
+	local hint = meterGui:FindFirstChild("Hint") :: TextLabel
+	hint.Text = "¡Toca para lanzar!"
+	local sc = meterGui:FindFirstChildOfClass("UIScale") :: UIScale
+	local base = sc.Scale
+	sc.Scale = base * 0.5
+	tween(sc, 0.25, { Scale = base }, Enum.EasingStyle.Back)
+	local t0 = os.clock()
+	local value = 0
+	while not meterClicked and os.clock() - t0 < 8 do
+		local phase = ((workspace:GetServerTimeNow() - charge.t0) / charge.period) % 1
+		value = 1 - math.abs(2 * phase - 1)
+		ind.Position = UDim2.fromScale(0.5, 1 - value)
+		val.Text = "+" .. math.floor((Config.PowerMeter.maxLuck - 1) * value ^ 3 * 100 + 0.5) .. "%"
+		val.Position = UDim2.new(1, 14, 1 - value, 0)
+		RunService.RenderStepped:Wait()
+	end
+	meterActive = false
+	return value
+end
+
+local function meterResult(result: { [string]: any })
+	local hint = meterGui:FindFirstChild("Hint") :: TextLabel
+	local p = result.power or 0
+	if result.perfect then
+		hint.Text = "¡PERFECTO! +" .. math.floor((Config.PowerMeter.maxLuck - 1) * 100) .. "% suerte"
+		hint.TextColor3 = Color3.fromHex("8cff5a")
+		Sounds.play("excellent", 0.8)
+		Fx.shakePlayer(0.6, 0.4)
+	else
+		hint.Text = "+" .. math.floor((Config.PowerMeter.maxLuck - 1) * p ^ 3 * 100 + 0.5) .. "% suerte"
+		hint.TextColor3 = WHITE
+		Sounds.play("swish", 0.6)
+	end
+	pop(hint, 1.6)
+	task.wait(0.55)
+	meterGui.Visible = false
+	hint.TextColor3 = WHITE
+end
+
 local function conjure()
+	if meterActive then
+		meterClicked = true
+		return
+	end
 	if busy then
 		return
 	end
 	busy = true
+	local charge = Remotes.func("Charge"):InvokeServer()
+	if charge then
+		runMeter(charge)
+	end
 	local result = Remotes.func("Conjure"):InvokeServer()
 	if result and result.ok then
+		meterResult(result)
 		run(result)
-	elseif result and result.msg and onToast then
-		onToast(result.msg, Color3.fromRGB(150, 200, 255))
+	else
+		meterGui.Visible = false
+		if result and result.msg and onToast then
+			onToast(result.msg, Color3.fromRGB(150, 200, 255))
+		end
 	end
 	busy = false
 end
@@ -1278,7 +1444,13 @@ function PortalController.init()
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, player:WaitForChild("PlayerGui"))
 	buildOverlay()
+	buildMeter()
 	UserInputService.InputBegan:Connect(function(input)
+		local t0 = input.UserInputType
+		if meterActive and (t0 == Enum.UserInputType.MouseButton1 or t0 == Enum.UserInputType.Touch or input.KeyCode == Enum.KeyCode.E or input.KeyCode == Enum.KeyCode.Space) then
+			meterClicked = true
+			return
+		end
 		if not active then
 			return
 		end

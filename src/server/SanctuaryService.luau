@@ -1,7 +1,8 @@
 --!strict
--- Recintos: asigna uno a cada jugador. Los HUEVOS están en el suelo (en nidos) hasta que se
--- abren; las CRIATURAS que más ganan están sueltas por el prado (el cliente las hace pasear).
--- El dinero se acumula en la plataforma de cobro. Aquí también: abrir huevo, tienda y venta.
+-- Recintos: asigna uno a cada jugador. Huevos y criaturas se guardan en la BOLSA; tú los
+-- colocas: los huevos en los nidos (ahí empieza la cuenta atrás) y las criaturas en el prado
+-- (pasean y te dan dinero, que entra directo). Aquí también: abrir huevo, tienda, venta y
+-- recompensa por completar un mundo.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,6 +42,17 @@ local function assignPlot(player: Player)
 			playerPlot[player] = plot
 			setOwnerLabel(plot, player.DisplayName)
 			player:SetAttribute("PlotIndex", plot:GetAttribute("Index"))
+			task.spawn(function()
+				-- el rincón de lectura con el nivel de este jugador
+				for _ = 1, 50 do
+					local data = DataService.get(player)
+					if data then
+						MapBuilder.buildNook(plot, data.upgrades.book)
+						return
+					end
+					task.wait(0.1)
+				end
+			end)
 			local function toPlot(character: Model)
 				local spawnPoint = plot:FindFirstChild("SpawnPoint") :: BasePart?
 				if spawnPoint then
@@ -60,23 +72,15 @@ local function assignPlot(player: Player)
 	end
 end
 
-local function setPadAmount(plot: Model, text: string)
-	local pad = plot:FindFirstChild("CollectPad")
-	local cg = pad and pad:FindFirstChild("CollectGui")
-	if cg then
-		((cg :: any).Amount :: TextLabel).Text = text
-	end
-end
-
 local function releasePlot(player: Player)
 	local plot = playerPlot[player]
 	if plot then
 		owners[plot] = nil
 		playerPlot[player] = nil
+		MapBuilder.buildNook(plot, 0)
 		setOwnerLabel(plot, "Recinto libre");
 		(plot :: any).Display:ClearAllChildren();
 		(plot :: any).Eggs:ClearAllChildren()
-		setPadAmount(plot, "$0")
 	end
 	lastDisplayKey[player] = nil
 	lastEggKey[player] = nil
@@ -103,11 +107,6 @@ function SanctuaryService.refreshDisplay(player: Player)
 	local plot = playerPlot[player]
 	local data = DataService.get(player)
 	if not plot or not data then
-		return
-	end
-	-- mientras se ve la animación de abrir el huevo, la criatura nueva aún no aparece
-	local hold = DataService.session(player).holdDisplay
-	if hold and os.clock() < hold then
 		return
 	end
 	local shown = DataService.displayed(data)
@@ -160,7 +159,12 @@ function SanctuaryService.refreshEggs(player: Player)
 	if not plot or not data then
 		return
 	end
-	local eggs = table.clone(data.eggs)
+	local eggs = {}
+	for _, e in data.eggs do
+		if e.placed and e.readyAt then
+			table.insert(eggs, e)
+		end
+	end
 	table.sort(eggs, function(a, b)
 		return a.uid < b.uid
 	end)
@@ -205,7 +209,7 @@ local function onHatch(player: Player, uid: any)
 		return { ok = false }
 	end
 	local egg = data.eggs[index]
-	if os.time() < egg.readyAt then
+	if not egg.placed or not egg.readyAt or os.time() < egg.readyAt then
 		return { ok = false, msg = "Todavía no está listo" }
 	end
 	table.remove(data.eggs, index)
@@ -214,7 +218,8 @@ local function onHatch(player: Player, uid: any)
 	data.totalHatched += 1
 	local stored = #data.creatures < Config.MaxInventory
 	if stored then
-		table.insert(data.creatures, { uid = DataService.newUid(data), id = egg.id, shiny = egg.shiny, size = egg.size, mut = egg.mut })
+		-- va a la bolsa: la colocas tú en el prado
+		table.insert(data.creatures, { uid = DataService.newUid(data), id = egg.id, shiny = egg.shiny, size = egg.size, mut = egg.mut, placed = false })
 	else
 		data.coins += Config.creatureIncome(egg.id, egg.shiny, egg.size, egg.mut) * Config.SellSeconds
 	end
@@ -223,13 +228,31 @@ local function onHatch(player: Player, uid: any)
 			Remotes.event("Announce"):FireAllClients({ player = player.DisplayName, id = egg.id, shiny = egg.shiny, size = egg.size, mut = egg.mut })
 		end)
 	end
+	-- ¿mundo completado? (todas sus criaturas descubiertas)
+	local reward
+	for wi, w in Config.Worlds do
+		if not data.claimed[tostring(wi)] then
+			local all = true
+			for id in w.spawns do
+				if not data.discovered[id] then
+					all = false
+				end
+			end
+			if all then
+				data.claimed[tostring(wi)] = true
+				local coins = Config.WorldReward.coins[wi] or 0
+				data.coins += coins
+				reward = { world = wi, coins = coins, bonus = DataService.worldBonus(data) }
+			end
+		end
+	end
 	DataService.push(player)
-	-- el huevo desaparece de inmediato; la criatura aparece en el prado tras la animación
 	SanctuaryService.refreshEggs(player)
-	DataService.session(player).holdDisplay = os.clock() + 7
-	task.delay(7.1, function()
-		SanctuaryService.refreshDisplay(player)
-	end)
+	if reward then
+		task.delay(8, function()
+			Remotes.event("Reward"):FireClient(player, reward)
+		end)
+	end
 	return {
 		ok = true, id = egg.id, shiny = egg.shiny, world = egg.world, new = isNew, stored = stored,
 		odds = egg.odds, size = egg.size, mut = egg.mut,
@@ -251,9 +274,83 @@ local function onBuy(player: Player, key: any)
 	end
 	data.coins -= cost
 	data.upgrades[key] = lvl + 1
+	if key == "book" and MapBuilder.nookTier(lvl + 1) ~= MapBuilder.nookTier(lvl) then
+		local plot = playerPlot[player]
+		if plot then
+			MapBuilder.buildNook(plot, lvl + 1)
+		end
+	end
 	DataService.push(player)
 	SanctuaryService.refreshDisplay(player)
 	SanctuaryService.refreshEggs(player)
+	return { ok = true }
+end
+
+-- Colocar desde la bolsa: huevo -> nido libre (empieza la cuenta atrás); criatura -> prado
+local function onPlace(player: Player, kind: any, uid: any)
+	local data = DataService.get(player)
+	if not data or typeof(uid) ~= "number" then
+		return { ok = false }
+	end
+	if kind == "egg" then
+		if DataService.placedEggs(data) >= Config.incubatorSlots(data.upgrades.incubator) then
+			return { ok = false, msg = "Nidos llenos: abre algún huevo o compra más nidos" }
+		end
+		for _, e in data.eggs do
+			if e.uid == uid and not e.placed then
+				e.placed = true
+				e.readyAt = os.time() + math.ceil(Config.hatchTime(e.world, data.upgrades.warmth))
+				DataService.push(player)
+				SanctuaryService.refreshEggs(player)
+				return { ok = true }
+			end
+		end
+	elseif kind == "creature" then
+		if #DataService.displayed(data) >= Config.pedestalSlots(data.upgrades.pedestal) then
+			return { ok = false, msg = "Prado lleno: guarda alguna criatura o mejora el prado" }
+		end
+		local c = DataService.findCreature(data, uid)
+		if c and not c.placed then
+			c.placed = true
+			DataService.push(player)
+			SanctuaryService.refreshDisplay(player)
+			return { ok = true }
+		end
+	end
+	return { ok = false }
+end
+
+local function onUnplace(player: Player, uid: any)
+	local data = DataService.get(player)
+	if not data or typeof(uid) ~= "number" then
+		return { ok = false }
+	end
+	local c = DataService.findCreature(data, uid)
+	if c and c.placed then
+		c.placed = false
+		DataService.push(player)
+		SanctuaryService.refreshDisplay(player)
+		return { ok = true }
+	end
+	return { ok = false }
+end
+
+-- Coloca en el prado las que más dinero dan
+local function onEquipBest(player: Player)
+	local data = DataService.get(player)
+	if not data then
+		return { ok = false }
+	end
+	local sorted = table.clone(data.creatures)
+	table.sort(sorted, function(a, b)
+		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut)
+	end)
+	local slots = Config.pedestalSlots(data.upgrades.pedestal)
+	for i, c in sorted do
+		c.placed = i <= slots
+	end
+	DataService.push(player)
+	SanctuaryService.refreshDisplay(player)
 	return { ok = true }
 end
 
@@ -285,34 +382,9 @@ function SanctuaryService.init(builtPlots: { Model })
 	Remotes.func("Hatch").OnServerInvoke = onHatch
 	Remotes.func("Buy").OnServerInvoke = onBuy
 	Remotes.func("Sell").OnServerInvoke = onSell
-
-	-- Plataformas de cobro: el dueño las pisa y se lleva lo acumulado
-	local lastCollect: { [Player]: number } = {}
-	for _, plot in plots do
-		local pad = plot:FindFirstChild("CollectPad") :: BasePart?
-		if pad then
-			pad.Touched:Connect(function(hit)
-				local owner = owners[plot]
-				if not owner or not owner.Character or not hit:IsDescendantOf(owner.Character) then
-					return
-				end
-				local now = os.clock()
-				if lastCollect[owner] and now - lastCollect[owner] < 0.5 then
-					return
-				end
-				lastCollect[owner] = now
-				local data = DataService.get(owner)
-				if not data or (data.stored or 0) < 1 then
-					return
-				end
-				local amount = math.floor(data.stored)
-				data.coins += amount
-				data.stored -= amount
-				DataService.push(owner)
-				Remotes.event("Collected"):FireClient(owner, amount)
-			end)
-		end
-	end
+	Remotes.func("Place").OnServerInvoke = onPlace
+	Remotes.func("Unplace").OnServerInvoke = onUnplace
+	Remotes.func("EquipBest").OnServerInvoke = onEquipBest
 
 	-- Bucle de economía (1 s)
 	task.spawn(function()
@@ -322,15 +394,10 @@ function SanctuaryService.init(builtPlots: { Model })
 				local data = DataService.get(player)
 				if data then
 					local income = DataService.income(data)
-					-- el dinero se acumula en la plataforma de cobro del recinto
-					data.stored = (data.stored or 0) + income
+					-- el dinero entra directo
+					data.coins += income
 					player:SetAttribute("Coins", data.coins)
 					player:SetAttribute("Income", income)
-					player:SetAttribute("Stored", data.stored)
-					local plot = playerPlot[player]
-					if plot then
-						setPadAmount(plot, "$" .. Config.formatNumber(data.stored))
-					end
 					SanctuaryService.refreshDisplay(player)
 					SanctuaryService.refreshEggs(player)
 				end

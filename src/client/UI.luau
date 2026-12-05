@@ -16,11 +16,13 @@ local ContextActionService = game:GetService("ContextActionService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
+local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local State = require(script.Parent.State)
 local PortalController = require(script.Parent.PortalController)
 local World = require(script.Parent.World)
 local Hatch = require(script.Parent.Hatch)
 local Fx = require(script.Parent.Fx)
+local Sounds = require(script.Parent.Sounds)
 
 local hex = Color3.fromHex
 local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
@@ -32,7 +34,6 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local PORTAL_POS = Vector3.new(0, 15, 0)
-local BOOK_POS = Vector3.new(0, 0, -128)
 
 -- Paleta de la interfaz
 local COL = {
@@ -173,6 +174,7 @@ end
 ----------------------------------------------------------------------
 local hud: ScreenGui
 local eggsLabel: TextLabel
+local eggsSub: TextLabel
 local manaLabel: TextLabel
 local manaSub: TextLabel
 local coinsLabel: TextLabel
@@ -223,7 +225,7 @@ local function buildHud()
 
 	local stats = new("Frame", { Name = "Stats", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -16), Size = UDim2.fromOffset(300, 180) }, hud)
 	fitScale(stats, 900)
-	eggsLabel = statRow(stats, 0, "🥚", COL.blue)
+	eggsLabel, eggsSub = statRow(stats, 0, "🥚", COL.blue)
 	manaLabel, manaSub = statRow(stats, 60, "🔮", COL.purple)
 	coinsLabel, coinsSub = statRow(stats, 120, "💵", COL.money)
 
@@ -272,16 +274,57 @@ local function creatureTile(parent: Instance, size: number, c: { [string]: any }
 	return f
 end
 
+-- Visor 3D de un huevo
+local function eggViewport(parent: GuiObject, world: number, mut: string?): ViewportFrame
+	local vf = new("ViewportFrame", {
+		BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Ambient = Color3.fromRGB(215, 215, 225),
+		LightColor = WHITE, LightDirection = Vector3.new(-1, -1, 1), ZIndex = parent.ZIndex + 1,
+	}, parent)
+	local egg = EggModel.build(world, 1, mut)
+	egg.Parent = vf
+	local cam = new("Camera", { FieldOfView = 32 }, vf)
+	vf.CurrentCamera = cam
+	local h = egg:GetAttribute("Height") :: number
+	cam.CFrame = CFrame.lookAt(Vector3.new(0, h * 0.55, -h * 2.2), Vector3.new(0, h * 0.5, 0))
+	return vf
+end
+
+local function placeThing(kind: string, uid: number)
+	sound(1.3, 0.4)
+	task.spawn(function()
+		local res = Remotes.func("Place"):InvokeServer(kind, uid)
+		if res and res.ok then
+			UI.toast(if kind == "egg" then "🥚 ¡Huevo en el nido!" else "🐾 ¡Al prado!")
+		elseif res and res.msg then
+			UI.toast(res.msg, COL.red1)
+		end
+	end)
+end
+
+-- Abajo: lo que tienes en la BOLSA sin colocar (huevos y criaturas). Tócalo para colocarlo.
 local function rebuildHotbar()
 	local data = State.data
 	if not data then
 		return
 	end
-	local list = sortedCreatures(data)
-	local n = math.min(#list, 10)
+	local eggs = {}
+	for _, e in data.eggs or {} do
+		if not e.placed then
+			table.insert(eggs, e)
+		end
+	end
+	local creatures = {}
+	for _, c in sortedCreatures(data) do
+		if not c.placed then
+			table.insert(creatures, c)
+		end
+	end
 	local parts = {}
-	for i = 1, n do
-		table.insert(parts, tostring(list[i].uid))
+	for _, e in eggs do
+		table.insert(parts, "e" .. e.uid)
+	end
+	for i = 1, math.min(#creatures, 10) do
+		table.insert(parts, "c" .. creatures[i].uid)
 	end
 	local key = table.concat(parts, ",")
 	if key == hotbarKey then
@@ -289,14 +332,44 @@ local function rebuildHotbar()
 	end
 	hotbarKey = key
 	for _, ch in hotbar:GetChildren() do
-		if ch:IsA("Frame") then
+		if ch:IsA("GuiObject") then
 			ch:Destroy()
 		end
 	end
-	for i = 1, n do
-		local f = creatureTile(hotbar, 64, list[i], true, true)
-		f.LayoutOrder = i
-		text(f, { Text = tostring(i % 10), Size = UDim2.fromOffset(14, 14), Position = UDim2.new(0, 3, 1, -15), ZIndex = 9, strokeT = 2, TextXAlignment = Enum.TextXAlignment.Left })
+	local order = 0
+	-- huevos (agrupados por mundo y mutación)
+	local groups, gorder = {}, {}
+	for _, e in eggs do
+		local k = e.world .. ":" .. tostring(e.mut) .. ":" .. tostring(e.size)
+		if not groups[k] then
+			groups[k] = { list = {}, world = e.world, mut = e.mut }
+			table.insert(gorder, k)
+		end
+		table.insert(groups[k].list, e)
+	end
+	for _, k in gorder do
+		local g = groups[k]
+		order += 1
+		local b = new("TextButton", { Name = "Egg" .. order, Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(64, 64), BackgroundColor3 = COL.tile, LayoutOrder = order, ZIndex = 4 }, hotbar)
+		corner(b, 12)
+		stroke(b, 3)
+		grad(b, Config.Worlds[g.world].color:Lerp(COL.tile, 0.5), COL.panel)
+		local vp = new("Frame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, ZIndex = 5 }, b)
+		eggViewport(vp, g.world, g.mut)
+		text(b, { Text = "x" .. #g.list, Size = UDim2.fromOffset(30, 18), Position = UDim2.new(1, -32, 0, 2), ZIndex = 8, TextXAlignment = Enum.TextXAlignment.Right, strokeT = 2 })
+		text(b, { Text = "COLOCAR", Size = UDim2.new(1, -4, 0, 13), Position = UDim2.new(0, 2, 1, -15), ZIndex = 8, TextColor3 = COL.green1, strokeT = 2 })
+		pressable(b, function()
+			placeThing("egg", g.list[1].uid)
+		end)
+	end
+	for i = 1, math.min(#creatures, 10) do
+		local c = creatures[i]
+		order += 1
+		local b = new("TextButton", { Name = "Creature" .. i, Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(64, 64), BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 4 }, hotbar)
+		creatureTile(b, 64, c, true, true)
+		pressable(b, function()
+			placeThing("creature", c.uid)
+		end)
 	end
 end
 
@@ -415,7 +488,7 @@ local function onBubble(info: { [string]: any })
 	local rx, ry = 0.18 + math.random() * 0.14, 0.16 + math.random() * 0.12
 	local px, py = 0.5 + math.cos(a) * rx, 0.45 + math.sin(a) * ry
 	local b = new("TextButton", {
-		Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(px, py),
+		Name = "Bubble", Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(px, py),
 		Size = UDim2.fromOffset(d, d), BackgroundColor3 = WHITE, ZIndex = 20,
 	}, readGui)
 	corner(b, 999)
@@ -431,7 +504,7 @@ local function onBubble(info: { [string]: any })
 	corner(timer.Parent :: Instance, 999)
 	local sc = new("UIScale", { Scale = 0 }, b)
 	TweenService:Create(sc, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	sound(1.6 + info.mult * 0.05, 0.25)
+	Sounds.play("star", 0.25, 1.4 + info.mult * 0.1)
 	local born = os.clock()
 	local life = info.life or 3
 	local popped = false
@@ -488,7 +561,7 @@ local function onBubble(info: { [string]: any })
 			local res = Remotes.func("Pop"):InvokeServer(info.id)
 			if res and res.ok then
 				World.pulseAura()
-				sound(1 + math.min(res.mult, 25) * 0.04, 0.6)
+				Sounds.play("pop", 0.8, 0.9 + math.min(res.mult, 15) * 0.04)
 				Fx.shakePlayer(0.25 + math.min(res.mult, 25) * 0.03, 0.35)
 				if res.capped then
 					UI.toast("¡MULTIPLICADOR AL MÁXIMO! " .. multText(res.mult), hex("ff5ad6"))
@@ -626,7 +699,8 @@ local function rebuildShop()
 				local res = Remotes.func("Buy"):InvokeServer(key)
 				if res and res.ok then
 					UI.toast("¡" .. u.name .. " mejorado a nivel " .. (lvl + 1) .. "!")
-					sound(1.4, 0.5)
+					Sounds.play("levelup", 0.8)
+					Sounds.play("coin", 0.6)
 				elseif res and res.msg then
 					UI.toast(res.msg, COL.red1)
 				end
@@ -642,12 +716,28 @@ local function rebuildBag()
 	end
 	clear(bagList)
 	if not bagList:FindFirstChildOfClass("UIGridLayout") then
-		new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 150), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, bagList)
+		new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 186), CellPadding = UDim2.fromOffset(10, 10), SortOrder = Enum.SortOrder.LayoutOrder }, bagList)
 		new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4) }, bagList)
 	end
 	local list = sortedCreatures(data)
+	local placedN = 0
+	for _, c in list do
+		if c.placed then
+			placedN += 1
+		end
+	end
+	-- primera celda: botón de equipar las mejores
+	local first = new("Frame", { BackgroundTransparency = 1, LayoutOrder = 0, ZIndex = 4 }, bagList)
+	greenButton(first, "EQUIPAR LOS MEJORES", UDim2.fromOffset(112, 90), UDim2.fromOffset(0, 0), #list > 0, function()
+		local res = Remotes.func("EquipBest"):InvokeServer()
+		if res and res.ok then
+			UI.toast("⭐ ¡Las mejores al prado!")
+			sound(1.5, 0.5)
+		end
+	end)
+	text(first, { Text = string.format("En el prado: %d/%d", placedN, data.pedestals or 4), Size = UDim2.fromOffset(112, 40), Position = UDim2.fromOffset(0, 100), ZIndex = 6, strokeT = 2 })
 	if #list == 0 then
-		local e = text(bagList, { Text = "Conjura en el PORTAL y abre tus huevos", Size = UDim2.fromOffset(600, 40), ZIndex = 5 })
+		local e = text(bagList, { Text = "Conjura en el PORTAL y abre tus huevos", Size = UDim2.fromOffset(400, 40), ZIndex = 5 })
 		e.LayoutOrder = 1
 		return
 	end
@@ -655,9 +745,27 @@ local function rebuildBag()
 		local c = list[i]
 		local cell = new("Frame", { BackgroundTransparency = 1, LayoutOrder = i, ZIndex = 4 }, bagList)
 		local tile = creatureTile(cell, 112, c, true)
-		local _ = tile
+		if c.placed then
+			text(tile, { Text = "EN EL PRADO", Size = UDim2.new(1, -6, 0, 14), Position = UDim2.new(0, 3, 0, 22), TextColor3 = COL.green1, ZIndex = 9, strokeT = 2 })
+		end
+		local tog = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 32), Position = UDim2.fromOffset(0, 116), BackgroundColor3 = WHITE, ZIndex = 6 }, cell)
+		corner(tog, 8)
+		stroke(tog, 2.5)
+		if c.placed then
+			grad(tog, hex("9aa0c8"), hex("5a6088"))
+		else
+			grad(tog, COL.green1, COL.green2)
+		end
+		text(tog, { Text = if c.placed then "GUARDAR" else "COLOCAR", Size = UDim2.new(1, -8, 1, -6), Position = UDim2.fromOffset(4, 3), ZIndex = 7, strokeT = 2 })
+		pressable(tog, function()
+			if c.placed then
+				Remotes.func("Unplace"):InvokeServer(c.uid)
+			else
+				placeThing("creature", c.uid)
+			end
+		end)
 		local value = Config.creatureIncome(c.id, c.shiny, c.size, c.mut) * Config.SellSeconds
-		local b = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 32), Position = UDim2.fromOffset(0, 117), BackgroundColor3 = WHITE, ZIndex = 6 }, cell)
+		local b = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(112, 30), Position = UDim2.fromOffset(0, 154), BackgroundColor3 = WHITE, ZIndex = 6 }, cell)
 		corner(b, 8)
 		stroke(b, 2.5)
 		grad(b, COL.red1, COL.red2)
@@ -702,7 +810,12 @@ local function rebuildIndex()
 		corner(head, 10)
 		stroke(head, 3)
 		grad(head, w.color, w.color:Lerp(BLACK, 0.45), 0)
-		text(head, { Text = string.format("Mundo %d · %s   (%d/%d)", wi, w.name, wf, #ids), Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(12, 5), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5 })
+		local done = data.claimed and data.claimed[tostring(wi)]
+		local reward = Config.WorldReward
+		text(head, {
+			Text = string.format("Mundo %d · %s   (%d/%d)", wi, w.name, wf, #ids) .. (if done then "   ✅ COMPLETADO" else "   🎁 $" .. fmt(reward.coins[wi] or 0) .. " y +" .. math.floor(reward.incomeBonus * 100) .. "% de dinero"),
+			Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(12, 5), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
+		})
 		order += 1
 		local row = new("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 4 }, indexList)
 		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10) }, row)
@@ -781,6 +894,25 @@ end
 -- Bucle
 ----------------------------------------------------------------------
 local shownCoins = 0
+local function hasBagEgg(data: { [string]: any }): boolean
+	for _, e in data.eggs or {} do
+		if not e.placed then
+			return true
+		end
+	end
+	return false
+end
+
+local function placedEggCount(data: { [string]: any }): number
+	local n = 0
+	for _, e in data.eggs or {} do
+		if e.placed then
+			n += 1
+		end
+	end
+	return n
+end
+
 local function update(dt: number)
 	local data = State.data
 	local busy = PortalController.isBusy() or Hatch.isBusy()
@@ -793,12 +925,21 @@ local function update(dt: number)
 		shownCoins = coins
 	end
 	coinsLabel.Text = "$" .. fmt(shownCoins)
-	coinsSub.Text = "+$" .. fmt((player:GetAttribute("Income") :: number?) or 0) .. "/s · en recinto $" .. fmt((player:GetAttribute("Stored") :: number?) or 0)
+	coinsSub.Text = "+$" .. fmt((player:GetAttribute("Income") :: number?) or 0) .. "/s" .. (if data and (data.worldBonus or 1) > 1 then string.format("  (x%.2f mundos)", data.worldBonus) else "")
 	manaLabel.Text = fmt(mana)
 	local m = (player:GetAttribute("ManaMult") :: number?) or 1
 	manaSub.Text = if reading and data then string.format("+%s/s leyendo (%s)", fmt(data.manaRate * m), multText(m)) else "Fuerza mágica"
 	if data then
-		eggsLabel.Text = string.format("%d/%d", #(data.eggs or {}), data.incubators or 2)
+		local placedE, bagE = 0, 0
+		for _, e in data.eggs or {} do
+			if e.placed then
+				placedE += 1
+			else
+				bagE += 1
+			end
+		end
+		eggsLabel.Text = string.format("%d/%d", placedE, data.incubators or 2)
+		eggsSub.Text = string.format("en nidos · bolsa %d/%d", bagE, data.bagEggs or 24)
 	end
 	updateReading()
 
@@ -806,8 +947,8 @@ local function update(dt: number)
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local pos = if root then root.Position else Vector3.zero
 	local nearPortal = (pos - PORTAL_POS).Magnitude < 38
-	local flat = Vector3.new(pos.X - BOOK_POS.X, 0, pos.Z - BOOK_POS.Z).Magnitude
-	local nearBook = flat < 15
+	local seat = World.mySeat()
+	local nearBook = seat ~= nil and (pos - seat.Position).Magnitude < 13
 	local nearEgg = World.nearReadyEgg()
 
 	local mode = ""
@@ -825,11 +966,11 @@ local function update(dt: number)
 	setMode(mode)
 	actionGui.Enabled = mode ~= ""
 	if mode == "conjure" and data then
-		actionSub.Text = string.format("Huevos %d/%d · Récord: mundo %d", #(data.eggs or {}), data.incubators or 2, math.max(1, data.bestWorld or 0))
+		actionSub.Text = string.format("Récord: mundo %d · ¡para la barra arriba del todo!", math.max(1, data.bestWorld or 0))
 	elseif mode == "stop" then
 		actionSub.Text = "Toca las burbujas para multiplicar"
 	elseif mode == "read" then
-		actionSub.Text = "Gana maná (también AFK)"
+		actionSub.Text = "Siéntate: ganas maná (también AFK)"
 	elseif mode == "hatch" then
 		actionSub.Text = "¿Qué saldrá?"
 	end
@@ -845,18 +986,16 @@ local function update(dt: number)
 		guide("", nil)
 	elseif ready > 0 and not reading then
 		guide("🥚 ¡Huevo listo! Ábrelo en tu recinto", if eggModel then eggModel:GetPivot().Position + Vector3.new(0, 3, 0) else nil)
-	elseif not reading and ((player:GetAttribute("Stored") :: number?) or 0) >= math.max(50, ((player:GetAttribute("Income") :: number?) or 0) * 30) then
-		local plot = World.myPlot()
-		local pad = plot and plot:FindFirstChild("CollectPad") :: BasePart?
-		guide("💵 Pisa la plataforma dorada de tu recinto para cobrar", if pad then pad.Position + Vector3.new(0, 2, 0) else nil)
+	elseif not reading and #(data.creatures or {}) > 0 and (data.income or 0) <= 0 then
+		guide("🐾 Toca tu criatura abajo para soltarla en el prado", nil)
+	elseif not reading and hasBagEgg(data) and placedEggCount(data) < (data.incubators or 2) then
+		guide("🥚 Toca el huevo de abajo para ponerlo en un nido", nil)
 	elseif reading then
 		guide("", nil)
 	elseif (data.totalConjured or 0) == 0 and mana < 10 then
-		guide("📖 Ve al GRIMORIO a por maná", BOOK_POS + Vector3.new(0, 3, 6))
-	elseif #(data.eggs or {}) < (data.incubators or 2) then
-		guide(if (data.totalConjured or 0) < 3 then "🔮 Ve al PORTAL y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then PORTAL_POS - Vector3.new(0, 12, 0) else nil)
+		guide("📖 Siéntate en tu rincón de lectura a por maná", if seat then seat.Position + Vector3.new(0, 2, 0) else nil)
 	else
-		guide("Nidos llenos: abre tus huevos o compra más nidos", nil)
+		guide(if (data.totalConjured or 0) < 3 then "🔮 Ve al PORTAL y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then PORTAL_POS - Vector3.new(0, 12, 0) else nil)
 	end
 end
 
@@ -871,12 +1010,11 @@ function UI.init()
 	buildWindows()
 	buildGuide()
 	rebuildHotbar()
-	Remotes.event("Collected").OnClientEvent:Connect(function(amount: number)
-		UI.toast("+$" .. fmt(amount) .. " cobrados", COL.green1)
-		sound(1.6, 0.5)
-		local s = coinsLabel:FindFirstChild("Pop") :: UIScale? or new("UIScale", { Name = "Pop" }, coinsLabel)
-		;(s :: UIScale).Scale = 1.4
-		TweenService:Create(s :: UIScale, TweenInfo.new(0.4, Enum.EasingStyle.Elastic), { Scale = 1 }):Play()
+	Remotes.event("Reward").OnClientEvent:Connect(function(r)
+		local w = Config.Worlds[r.world]
+		UI.toast(string.format("🏆 ¡MUNDO %d COMPLETADO! +$%s y dinero x%.2f", r.world, fmt(r.coins), r.bonus), w and w.color or COL.gold)
+		sound(1, 0.8)
+		Fx.shakePlayer(0.5, 0.5)
 	end)
 	PortalController.setToast(UI.toast)
 	World.setToast(UI.toast)

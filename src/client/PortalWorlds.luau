@@ -522,6 +522,26 @@ function PortalWorlds.build()
 		task.wait()
 	end
 	buildEnd(root)
+	-- plaza de entrada detrás del primer portal (para que al salir nunca se vea el vacío)
+	local t = THEMES[1]
+	local z0 = PortalWorlds.gateZ(1)
+	local y = PortalWorlds.ORIGIN.Y
+	local ent = Instance.new("Folder")
+	ent.Name = "Entrance"
+	for r = 0, 3 do
+		for c = 0, 3 do
+			part(ent, Vector3.new(W / 4, 2, 21), CFrame.new(-W / 2 + W / 4 * (c + 0.5), y - 1, z0 + 21 * (r + 0.5)), if (r + c) % 2 == 0 then t.floorA else t.floorB)
+		end
+	end
+	for _, side in { -1, 1 } do
+		for k = 1, 3 do
+			local h = 14 + k * 14
+			part(ent, Vector3.new(22, h, 84), CFrame.new(side * (W / 2 + (k - 1) * 22 + 11), y + h / 2, z0 + 42), t.wall[k])
+			part(ent, Vector3.new(23.2, 2, 84.4), CFrame.new(side * (W / 2 + (k - 1) * 22 + 11), y + h + 0.6, z0 + 42), t.lip)
+		end
+	end
+	part(ent, Vector3.new(W + 140, 80, 4), CFrame.new(0, y + 40, z0 + 86), t.wall[1])
+	ent.Parent = root
 end
 
 return PortalWorlds

@@ -34,6 +34,29 @@ local function nearPortal(player: Player): boolean
 	return root ~= nil and (root.Position - MapBuilder.PortalPosition).Magnitude <= PORTAL_RANGE
 end
 
+-- Medidor de fuerza: el servidor apunta cuándo empieza la barra; al conjurar calcula dónde
+-- estaba con SU hora de llegada (menos el ping), así no se puede trucar fácilmente.
+local function onCharge(player: Player)
+	local s = DataService.session(player)
+	s.chargeT0 = workspace:GetServerTimeNow()
+	return { t0 = s.chargeT0, period = Config.PowerMeter.period }
+end
+
+local function meterValue(player: Player): number
+	local s = DataService.session(player)
+	local t0 = s.chargeT0
+	s.chargeT0 = nil
+	if not t0 then
+		return 0
+	end
+	local t = workspace:GetServerTimeNow() - math.clamp(player:GetNetworkPing(), 0, 0.3)
+	if t - t0 > 30 then
+		return 0
+	end
+	local phase = ((t - t0) / Config.PowerMeter.period) % 1
+	return 1 - math.abs(2 * phase - 1) -- 0 abajo, 1 arriba
+end
+
 local function onConjure(player: Player)
 	local data = DataService.get(player)
 	if not data then
@@ -47,17 +70,27 @@ local function onConjure(player: Player)
 	if not nearPortal(player) then
 		return { ok = false, msg = "Acércate al PORTAL para conjurar" }
 	end
-	if #data.eggs >= Config.incubatorSlots(data.upgrades.incubator) then
-		return { ok = false, msg = "¡Incubadoras llenas! Abre tus huevos o compra otra incubadora" }
+	local inBag = 0
+	for _, e in data.eggs do
+		if not e.placed then
+			inBag += 1
+		end
+	end
+	if inBag >= Config.EggBag then
+		return { ok = false, msg = "¡Bolsa de huevos llena! Coloca huevos en tus nidos" }
 	end
 
-	local luck = Config.wandLuck(data.upgrades.wand)
+	-- la fuerza del medidor multiplica la suerte (premia parar arriba del todo)
+	local power = meterValue(player)
+	local meterLuck = 1 + (Config.PowerMeter.maxLuck - 1) * power ^ 3
+	local luck = Config.wandLuck(data.upgrades.wand) * meterLuck
 	local depth = PortalService.rollDepth(data.mana, luck)
 	local id = Luck.creatureFromWorld(depth, luck)
 	local egg = {
 		uid = DataService.newUid(data),
 		world = depth,
-		readyAt = os.time() + Config.hatchTime(depth, data.upgrades.warmth),
+		readyAt = nil, -- empieza a contar cuando lo colocas en un nido
+		placed = false,
 		id = id,
 		shiny = Luck.shiny(luck),
 		size = "Normal",
@@ -99,7 +132,7 @@ local function onConjure(player: Player)
 		onEggAdded(player)
 	end
 	local rarity = Config.Creatures[id].rarity
-	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds, size = egg.size, mut = egg.mut, uid = egg.uid }
+	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds, size = egg.size, mut = egg.mut, uid = egg.uid, power = power, perfect = power >= Config.PowerMeter.perfect }
 end
 
 function PortalService.setEggCallback(fn: (Player) -> ())
@@ -108,6 +141,7 @@ end
 
 function PortalService.init()
 	Remotes.func("Conjure").OnServerInvoke = onConjure
+	Remotes.func("Charge").OnServerInvoke = onCharge
 end
 
 return PortalService

@@ -10,7 +10,7 @@ local EVENTS = {
 	"State", -- S->C: datos del jugador (snapshot)
 	"Announce", -- S->Todos: anuncio de mítica/secreta
 	"Bubble", -- S->C: aparece una burbuja de multiplicador mientras lees
-	"Collected", -- S->C: has cobrado el dinero de tu recinto
+	"Reward", -- S->C: mundo completado (recompensa)
 }
 
 local FUNCTIONS = {
@@ -20,6 +20,10 @@ local FUNCTIONS = {
 	"Sell", -- vender una criatura
 	"Buy", -- comprar mejora
 	"Pop", -- tocar una burbuja de multiplicador
+	"Place", -- colocar un huevo (en un nido) o una criatura (en el prado) desde la bolsa
+	"Unplace", -- guardar una criatura en la bolsa
+	"EquipBest", -- colocar las mejores criaturas
+	"Charge", -- empezar el medidor de fuerza antes de conjurar
 }
 
 local folder: Folder

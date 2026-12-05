@@ -9,9 +9,11 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
-export type OwnedCreature = { uid: number, id: string, shiny: boolean, size: string?, mut: string? }
--- La criatura del huevo ya está decidida, pero el cliente no la ve hasta que eclosiona
-export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean, odds: number?, size: string?, mut: string? }
+-- placed = está suelta en el prado (gana dinero); si no, está en la bolsa
+export type OwnedCreature = { uid: number, id: string, shiny: boolean, size: string?, mut: string?, placed: boolean? }
+-- La criatura del huevo ya está decidida, pero el cliente no la ve hasta que eclosiona.
+-- El huevo está en la BOLSA hasta que lo colocas en un nido: ahí empieza la cuenta atrás (readyAt).
+export type Egg = { uid: number, world: number, readyAt: number?, id: string, shiny: boolean, odds: number?, size: string?, mut: string?, placed: boolean? }
 
 export type Data = {
 	coins: number,
@@ -25,6 +27,7 @@ export type Data = {
 	totalConjured: number,
 	bestWorld: number,
 	stored: number,
+	claimed: { [string]: boolean }, -- mundos completados (recompensa cobrada)
 }
 
 local DataService = {}
@@ -50,6 +53,7 @@ local function defaultData(): Data
 		totalConjured = 0,
 		bestWorld = 0,
 		stored = 0,
+		claimed = {},
 	}
 end
 
@@ -63,6 +67,33 @@ local function reconcile(data: any): Data
 	for k, v in template.upgrades do
 		if data.upgrades[k] == nil then
 			data.upgrades[k] = v
+		end
+	end
+	-- migraciones: el dinero acumulado en la plataforma pasa al bolsillo
+	if (data.stored or 0) > 0 then
+		data.coins += math.floor(data.stored)
+		data.stored = 0
+	end
+	-- huevos con cuenta atrás ya estaban en un nido
+	for _, e in data.eggs do
+		if e.placed == nil then
+			e.placed = e.readyAt ~= nil
+		end
+	end
+	-- si ninguna criatura estaba colocada, se colocan las mejores (como antes)
+	local anyPlaced = false
+	for _, c in data.creatures do
+		if c.placed then
+			anyPlaced = true
+		end
+	end
+	if not anyPlaced and #data.creatures > 0 then
+		local sorted = table.clone(data.creatures)
+		table.sort(sorted, function(a, b)
+			return Config.creatureIncome(a.id, a.shiny, a.size, a.mut) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut)
+		end)
+		for i = 1, math.min(#sorted, Config.pedestalSlots(data.upgrades.pedestal)) do
+			sorted[i].placed = true
 		end
 	end
 	return data
@@ -82,7 +113,7 @@ local function load(player: Player): Data
 		end
 		warn("[DataService] No se pudo cargar a", player.Name, result)
 	end
-	return defaultData()
+	return reconcile(defaultData())
 end
 
 local function save(player: Player)
@@ -111,14 +142,28 @@ function DataService.session(player: Player): { [string]: any }
 	return s
 end
 
--- Las mejores criaturas ocupan los pedestales y generan dinero
+-- Las criaturas COLOCADAS en el prado (hasta el máximo de sitios) generan dinero
 function DataService.displayed(data: Data): { OwnedCreature }
-	local sorted = table.clone(data.creatures)
-	table.sort(sorted, function(a, b)
+	local list = {}
+	for _, c in data.creatures do
+		if c.placed then
+			table.insert(list, c)
+		end
+	end
+	table.sort(list, function(a, b)
 		return Config.creatureIncome(a.id, a.shiny, a.size, a.mut) > Config.creatureIncome(b.id, b.shiny, b.size, b.mut)
 	end)
-	local n = math.min(#sorted, Config.pedestalSlots(data.upgrades.pedestal))
-	return table.move(sorted, 1, n, 1, {})
+	local n = math.min(#list, Config.pedestalSlots(data.upgrades.pedestal))
+	return table.move(list, 1, n, 1, {})
+end
+
+-- Bonus permanente por mundos completados (todas sus criaturas descubiertas)
+function DataService.worldBonus(data: Data): number
+	local n = 0
+	for _ in data.claimed do
+		n += 1
+	end
+	return 1 + n * Config.WorldReward.incomeBonus
 end
 
 function DataService.income(data: Data): number
@@ -126,7 +171,17 @@ function DataService.income(data: Data): number
 	for _, c in DataService.displayed(data) do
 		total += Config.creatureIncome(c.id, c.shiny, c.size, c.mut)
 	end
-	return total
+	return total * DataService.worldBonus(data)
+end
+
+function DataService.placedEggs(data: Data): number
+	local n = 0
+	for _, e in data.eggs do
+		if e.placed then
+			n += 1
+		end
+	end
+	return n
 end
 
 function DataService.push(player: Player)
@@ -137,7 +192,7 @@ function DataService.push(player: Player)
 	local eggs = {}
 	for _, e in data.eggs do
 		-- el tamaño se ve (el huevo crece); la especie y la mutación no
-		table.insert(eggs, { uid = e.uid, world = e.world, readyAt = e.readyAt, size = e.size, mut = e.mut })
+		table.insert(eggs, { uid = e.uid, world = e.world, readyAt = e.readyAt, size = e.size, mut = e.mut, placed = e.placed })
 	end
 	Remotes.event("State"):FireClient(player, {
 		coins = data.coins,
@@ -154,7 +209,9 @@ function DataService.push(player: Player)
 		bestWorld = data.bestWorld,
 		totalHatched = data.totalHatched,
 		totalConjured = data.totalConjured,
-		stored = data.stored,
+		claimed = data.claimed,
+		worldBonus = DataService.worldBonus(data),
+		bagEggs = Config.EggBag,
 	})
 	player:SetAttribute("Coins", data.coins)
 	player:SetAttribute("Mana", data.mana)

@@ -34,10 +34,14 @@ if game:GetService("RunService"):IsStudio() then
 		if kind == "mana" then
 			data.mana = a
 		elseif kind == "creature" then
-			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true, size = c, mut = d })
+			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true, size = c, mut = d, placed = true })
 			data.discovered[a] = true
 		elseif kind == "egg" then
-			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, readyAt = os.time(), id = b, shiny = false, odds = 1 / 300, size = c, mut = d })
+			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, readyAt = os.time(), id = b, shiny = false, odds = 1 / 300, size = c, mut = d, placed = true })
+		elseif kind == "bagegg" then
+			table.insert(data.eggs, { uid = DataService.newUid(data), world = a, id = b, shiny = false, odds = 1 / 50, size = c, mut = d, placed = false })
+		elseif kind == "bagcreature" then
+			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true, size = c, mut = d, placed = false })
 		elseif kind == "stored" then
 			data.stored = a
 		end

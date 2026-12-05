@@ -8,6 +8,8 @@ local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
+local Sounds = require(script.Parent.Sounds)
+
 local Fx = {}
 
 local WHITE = Color3.new(1, 1, 1)
@@ -35,12 +37,9 @@ function Fx.tween(obj: Instance, t: number, props: { [string]: any }, style: Enu
 end
 local tween = Fx.tween
 
-function Fx.sound(pitch: number, volume: number?, id: string?)
-	local s = new("Sound", { SoundId = id or "rbxasset://sounds/electronicpingshort.wav", PlaybackSpeed = pitch, Volume = volume or 0.5 }, SoundService)
-	s:Play()
-	task.delay(4, function()
-		s:Destroy()
-	end)
+-- sonido genérico corto (clic con tono); los momentos importantes usan Sounds con nombre
+function Fx.sound(pitch: number, volume: number?)
+	Sounds.play("click", (volume or 0.5) * 0.8, pitch)
 end
 
 -- Ancla invisible (para Beams, partículas, luces)

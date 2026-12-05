@@ -1,5 +1,6 @@
 --!strict
--- El Grimorio: mientras lees ganas maná (también AFK). Además van apareciendo BURBUJAS de
+-- Leer en tu RINCÓN DE LECTURA (en tu recinto): te sientas de verdad (no te mueves hasta que
+-- te levantas) y ganas maná (también AFK). Además van apareciendo BURBUJAS de
 -- multiplicador (x1.5, x2, x3, x5): si las tocas, el maná por segundo se multiplica (se
 -- acumulan hasta un tope) y, si dejas de tocarlas, el multiplicador vuelve poco a poco a x1.
 -- El servidor decide las burbujas: el cliente solo dice cuál ha tocado.
@@ -11,7 +12,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
-local MapBuilder = require(script.Parent.MapBuilder)
+local SanctuaryService = require(script.Parent.SanctuaryService)
 
 local LibraryService = {}
 
@@ -23,13 +24,31 @@ local function rootOf(player: Player): BasePart?
 	return char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 end
 
+local function mySeat(player: Player): Seat?
+	local plot = SanctuaryService.plotOf(player)
+	local nook = plot and plot:FindFirstChild("ReadingNook")
+	return nook and nook:FindFirstChild("Seat") :: Seat?
+end
+
+local function humanoidOf(player: Player): Humanoid?
+	local char = player.Character
+	return char and char:FindFirstChildOfClass("Humanoid")
+end
+
+-- ¿está sentado en SU asiento (y de verdad junto a él)?
 local function inRange(player: Player): boolean
+	local seat = mySeat(player)
+	local hum = humanoidOf(player)
 	local root = rootOf(player)
-	if not root then
+	if not seat or not hum or not root or seat.Occupant ~= hum then
 		return false
 	end
-	local d = root.Position - MapBuilder.BookPosition
-	return Vector3.new(d.X, 0, d.Z).Magnitude <= Config.Book.range
+	if (root.Position - seat.Position).Magnitude > 8 then
+		-- se ha movido sin levantarse (teletransporte, etc.): lo levantamos
+		hum.Sit = false
+		return false
+	end
+	return true
 end
 
 local function setMult(player: Player, s: { [string]: any }, m: number)
@@ -49,12 +68,23 @@ local function setReading(player: Player, on: boolean)
 end
 
 local function onRead(player: Player, start: any)
+	local hum = humanoidOf(player)
 	if start == true then
-		if not inRange(player) then
-			return { ok = false, msg = "Acércate al GRIMORIO para leer" }
+		local seat = mySeat(player)
+		local root = rootOf(player)
+		if not seat or not hum or not root then
+			return { ok = false, msg = "Ve a tu rincón de lectura" }
 		end
+		if (root.Position - seat.Position).Magnitude > 20 then
+			return { ok = false, msg = "Acércate a tu rincón de lectura" }
+		end
+		seat:Sit(hum)
 		setReading(player, true)
 	else
+		if hum and hum.SeatPart then
+			hum.Sit = false
+			hum.Jump = true
+		end
 		setReading(player, false)
 	end
 	return { ok = true }
@@ -107,6 +137,21 @@ function LibraryService.init()
 			for _, player in Players:GetPlayers() do
 				local s = DataService.session(player)
 				local data = DataService.get(player)
+				-- sentarse a mano en tu asiento también cuenta como leer
+				if not s.reading and data and inRange(player) then
+					setReading(player, true)
+				end
+				-- nadie más puede usar tu asiento
+				local plot = SanctuaryService.plotOf(player)
+				local nook = plot and plot:FindFirstChild("ReadingNook")
+				local seat = nook and nook:FindFirstChild("Seat") :: Seat?
+				if seat and seat.Occupant then
+					local occ = Players:GetPlayerFromCharacter((seat.Occupant :: Humanoid).Parent)
+					if occ and occ ~= player then
+						(seat.Occupant :: Humanoid).Sit = false;
+						(seat.Occupant :: Humanoid).Jump = true
+					end
+				end
 				if s.reading and data then
 					if inRange(player) then
 						-- el multiplicador cae hacia x1 cuando pasa el tiempo de mantener

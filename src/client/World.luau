@@ -13,6 +13,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local ModelAnimator = require(ReplicatedStorage.Shared.ModelAnimator)
 local Hatch = require(script.Parent.Hatch)
+local Fx = require(script.Parent.Fx)
 
 local World = {}
 
@@ -167,10 +168,8 @@ function World.pulseAura()
 end
 
 ----------------------------------------------------------------------
--- Grimorio
+-- Rincón de lectura (en tu recinto): "Sentarse a leer"
 ----------------------------------------------------------------------
-local bookPrompt: ProximityPrompt? = nil
-
 function World.startReading()
 	local res = Remotes.func("Read"):InvokeServer(true)
 	if res and not res.ok and res.msg and onToast then
@@ -182,28 +181,48 @@ function World.stopReading()
 	Remotes.func("Read"):InvokeServer(false)
 end
 
-local function setupBook()
-	local map = workspace:WaitForChild("Map")
-	local lib = map:WaitForChild("Library")
-	local book = lib:WaitForChild("Book") :: Model
-	local pages = book:WaitForChild("Pages") :: BasePart
-	bookPrompt = new("ProximityPrompt", {
-		ActionText = "Leer",
-		ObjectText = "Grimorio",
-		KeyboardKeyCode = Enum.KeyCode.E,
-		HoldDuration = 0,
-		MaxActivationDistance = 16,
-		RequiresLineOfSight = false,
-	}, pages)
-	;(bookPrompt :: ProximityPrompt).Triggered:Connect(World.startReading)
-	local base = book:GetPivot()
-	RunService.RenderStepped:Connect(function()
-		local t = os.clock()
-		book:PivotTo(base * CFrame.new(0, math.sin(t * 1.5) * 0.3, 0) * CFrame.Angles(0, math.sin(t * 0.7) * 0.15, 0))
-		if bookPrompt then
-			bookPrompt.Enabled = player:GetAttribute("Reading") ~= true
+-- Asiento de tu rincón (para la guía y el botón de acción)
+function World.mySeat(): BasePart?
+	local idx = player:GetAttribute("PlotIndex")
+	local map = workspace:FindFirstChild("Map")
+	local plots = map and map:FindFirstChild("Plots")
+	local plot = plots and idx and plots:FindFirstChild("Plot" .. tostring(idx))
+	local nook = plot and plot:FindFirstChild("ReadingNook")
+	return nook and nook:FindFirstChild("Seat") :: BasePart?
+end
+
+local seatPrompt: ProximityPrompt? = nil
+local function updateNook()
+	local seat = World.mySeat()
+	if not seat then
+		return
+	end
+	if not seatPrompt or seatPrompt.Parent ~= seat then
+		if seatPrompt then
+			seatPrompt:Destroy()
 		end
-	end)
+		seatPrompt = new("ProximityPrompt", {
+			ActionText = "Sentarse a leer",
+			ObjectText = "Rincón de lectura",
+			KeyboardKeyCode = Enum.KeyCode.E,
+			HoldDuration = 0,
+			MaxActivationDistance = 12,
+			RequiresLineOfSight = false,
+		}, seat)
+		;(seatPrompt :: ProximityPrompt).Triggered:Connect(World.startReading)
+	end
+	;(seatPrompt :: ProximityPrompt).Enabled = player:GetAttribute("Reading") ~= true
+	-- el libro del rincón flota un poco
+	local nook = seat.Parent :: Model
+	local pages = nook:FindFirstChild("Pages") :: BasePart?
+	if pages then
+		local base = pages:GetAttribute("BaseCF") :: CFrame?
+		if not base then
+			base = pages.CFrame
+			pages:SetAttribute("BaseCF", base)
+		end
+		pages.CFrame = (base :: CFrame) * CFrame.new(0, 0.3 + math.sin(os.clock() * 2) * 0.15, 0)
+	end
 end
 
 ----------------------------------------------------------------------
@@ -454,8 +473,69 @@ local function track(model: Instance)
 	end)
 end
 
+----------------------------------------------------------------------
+-- Portal del mapa: anillos de luz girando, remolino de partículas, haces de luz y
+-- piedras flotantes orbitando (solo en el cliente, no cuesta nada al servidor)
+----------------------------------------------------------------------
+local function setupPortalFx()
+	local map = workspace:WaitForChild("Map")
+	local portal = map:WaitForChild("Portal") :: Model
+	local membrane = portal:WaitForChild("Membrane") :: BasePart
+	local c = membrane.Position
+	local folder = new("Folder", { Name = "PortalFx" }, workspace)
+	local magic, cyan, gold = Color3.fromHex("d000ff"), Color3.fromHex("00e5ff"), Color3.fromHex("ffc800")
+	-- anillos en el plano del portal (XY)
+	local rings = {}
+	for k, spec in { { 11.4, 1.6, magic, 0.5 }, { 9, 0.9, cyan, -0.8 }, { 6.2, 1.2, magic, 1.2 }, { 3.4, 0.7, Color3.new(1, 1, 1), -1.8 } } do
+		local r = Fx.ring(folder, CFrame.new(c) * CFrame.Angles(math.rad(90), 0, 0), spec[1], spec[2], spec[3], { texSpeed = 2 + k })
+		table.insert(rings, { a = r, speed = spec[4], base = spec[1] })
+	end
+	-- remolino: partículas que caen hacia el centro del portal
+	local swirlA = Fx.anchor(folder, CFrame.new(c) * CFrame.Angles(math.rad(90), 0, 0), Vector3.new(24, 0.2, 24))
+	new("ParticleEmitter", {
+		Texture = Fx.SPARK, Rate = 50, Lifetime = NumberRange.new(0.9, 1.3), Speed = NumberRange.new(8, 12),
+		Shape = Enum.ParticleEmitterShape.Disc, ShapeInOut = Enum.ParticleEmitterShapeInOut.Inward,
+		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface, LightEmission = 1,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0.1) }),
+		Color = ColorSequence.new(cyan, magic), RotSpeed = NumberRange.new(-120, 120),
+	}, swirlA)
+	-- haces de luz que suben de los obeliscos
+	for _, p in portal:GetChildren() do
+		if p.Name == "ObeliskCap" and p:IsA("BasePart") then
+			local _, bm = Fx.line(folder, p.Position, p.Position + Vector3.new(0, 60, 0), 3, magic, { transparency = 0.5, texSpeed = -2, width1 = 0.5 })
+			bm.Transparency = NumberSequence.new(0.4, 1)
+		end
+	end
+	-- piedras flotantes que orbitan alrededor del arco
+	local stones = {}
+	for k = 1, 10 do
+		local st = new("Part", {
+			Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false,
+			Size = Vector3.new(1.6, 1.6, 1.6) * (0.7 + (k % 3) * 0.3), Color = if k % 3 == 0 then gold elseif k % 2 == 0 then magic else cyan,
+			Material = Enum.Material.Neon,
+		}, folder)
+		table.insert(stones, { p = st, a = k / 10 * math.pi * 2, r = 19 + (k % 2) * 3, sp = 0.35 + (k % 4) * 0.05 })
+	end
+	RunService.RenderStepped:Connect(function()
+		local t = os.clock()
+		local cam = workspace.CurrentCamera.CFrame.Position
+		if (cam - c).Magnitude > 260 then
+			return
+		end
+		local pulse = 1 + math.sin(t * 2.4) * 0.04
+		for _, rg in rings do
+			rg.a.CFrame = CFrame.new(c) * CFrame.Angles(0, 0, t * rg.speed) * CFrame.Angles(math.rad(90), 0, 0)
+			Fx.setRingRadius(rg.a, rg.base * pulse)
+		end
+		for _, s in stones do
+			local a = s.a + t * s.sp
+			s.p.CFrame = CFrame.new(c + Vector3.new(math.cos(a) * s.r, math.sin(a) * s.r * 0.85 + 2, math.sin(t + s.a) * 3)) * CFrame.Angles(t, t * 0.7, 0)
+		end
+	end)
+end
+
 function World.init()
-	task.spawn(setupBook)
+	task.spawn(setupPortalFx)
 	task.spawn(function()
 		local map = workspace:WaitForChild("Map")
 		local plots = map:WaitForChild("Plots")
@@ -475,6 +555,7 @@ function World.init()
 	RunService.RenderStepped:Connect(function(dt)
 		safe("auras", updateAuras, dt)
 		safe("eggs", updateEggs :: any, dt)
+		safe("nook", updateNook :: any, dt)
 		safe("creatures", updateCreatures, dt)
 	end)
 	print("[World] listo")
