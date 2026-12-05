@@ -21,6 +21,7 @@ local UserInputService = game:GetService("UserInputService")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local EggModel = require(ReplicatedStorage.Shared.EggModel)
+local WandModel = require(ReplicatedStorage.Shared.WandModel)
 local State = require(script.Parent.State)
 local PW = require(script.Parent.PortalWorlds)
 local Fx = require(script.Parent.Fx)
@@ -38,7 +39,7 @@ local busy = false
 local active = false -- hay una cinemática en marcha (acepta "saltar")
 local skip = false
 local gui: ScreenGui
-local onToast: ((string, Color3?) -> ())? = nil
+local onToast: ((string, Color3?, string?) -> ())? = nil
 
 -- Interfaz del viaje
 local flash: Frame
@@ -271,7 +272,7 @@ local function resetDots(best: number)
 	for i, d in dots do
 		d.BackgroundColor3 = Color3.fromRGB(40, 40, 60)
 		local num = d:FindFirstChild("Num") :: TextLabel
-		num.Text = if i == best then "🏁" else tostring(i)
+		num.Text = tostring(i)
 		d.Size = UDim2.fromOffset(32, 32)
 	end
 end
@@ -1202,10 +1203,10 @@ local function summon(fl: Flight, result: { [string]: any })
 	pop(worldTitle, 0.2)
 	local hint = HINTS[math.clamp(rarity.order, 1, #HINTS)]
 	if result.shiny then
-		hint = "✨ ¡Brilla con fuerza! ✨  " .. hint
+		hint = "¡Brilla con fuerza!  ·  " .. hint
 	end
 	if result.record and depth > 1 then
-		hint = "🏁 ¡NUEVO RÉCORD!  ·  " .. hint
+		hint = "¡NUEVO RÉCORD!  ·  " .. hint
 	end
 	subTitle.Text = hint
 	subTitle.TextColor3 = rc:Lerp(WHITE, 0.2)
@@ -1309,11 +1310,26 @@ local function run(result: { [string]: any })
 end
 
 ----------------------------------------------------------------------
--- Lanzar el hechizo: el jugador se planta mirando al portal, la cámara lo centra, saca la
--- varita (la que tengas equipada), levanta el brazo y al soltar dispara la energía al portal.
+-- Lanzar el hechizo: el jugador se planta mirando al portal, la cámara lo centra, saca SU
+-- varita (la equipada, de cuadritos), la apunta al portal mientras carga, la levanta por
+-- encima de la cabeza y la baja de golpe: la energía sale de la punta y vuela al portal.
+-- El brazo se fuerza en Stepped (después de que el Animator escriba las articulaciones) y
+-- el script Animate se pausa mientras dura.
 ----------------------------------------------------------------------
-type Cast = { wand: Model?, tip: BasePart?, charge: ParticleEmitter?, raise: (number) -> (), conn: RBXScriptConnection? }
+type Cast = {
+	wand: Model?,
+	tip: BasePart?,
+	charge: ParticleEmitter?,
+	lift: NumberValue,
+	conn: RBXScriptConnection?,
+	animate: Instance?,
+	root: BasePart,
+}
 local cast: Cast? = nil
+
+local function armTo(c: Cast, value: number, t: number, style: Enum.EasingStyle?)
+	tween(c.lift, t, { Value = value }, style or Enum.EasingStyle.Quad)
+end
 
 local function startCast()
 	local char = player.Character
@@ -1326,34 +1342,55 @@ local function startCast()
 	Fx.freeze(true)
 	local P = (home :: BasePart).Position
 	root.CFrame = CFrame.lookAt(root.Position, Vector3.new(P.X, root.Position.Y, P.Z))
-	-- cámara centrada en el jugador (por encima del hombro, con el portal al fondo)
+	-- cámara centrada en el jugador: por encima del hombro, con el portal al fondo
 	camera.CameraType = Enum.CameraType.Scriptable
-	local camGoal = CFrame.lookAt((root.CFrame * CFrame.new(4.5, 3, 11)).Position, root.Position + Vector3.new(0, 1.8, 0) + root.CFrame.LookVector * 3)
-	tween(camera, 0.45, { CFrame = camGoal }, Enum.EasingStyle.Quart)
+	local camGoal = CFrame.lookAt((root.CFrame * CFrame.new(3.6, 2.6, 8.5)).Position, root.Position + Vector3.new(0, 2.2, 0) + root.CFrame.LookVector * 6)
+	tween(camera, 0.5, { CFrame = camGoal }, Enum.EasingStyle.Quart)
+	-- sin animaciones de andar/estar quieto mientras lanza
+	local animate = char:FindFirstChild("Animate")
+	if animate and animate:IsA("LocalScript") then
+		animate.Enabled = false
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, tr in animator:GetPlayingAnimationTracks() do
+			tr:Stop(0.15)
+		end
+	end
 	-- la varita en la mano derecha
-	local hand = char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")
+	local hand = (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
 	local data = State.data
-	local wcfg = Config.Wands[(data and data.wand) or 1] or Config.Wands[1]
-	local wand = new("Model", { Name = "CastWand" }, char)
-	local handle = part(wand, Vector3.new(0.35, 0.35, 2.6), CFrame.new(), Color3.fromHex("6b4428"), Enum.Material.Wood)
-	local tip = part(wand, Vector3.one * 0.6, CFrame.new(), wcfg.color, Enum.Material.Neon, Enum.PartType.Ball)
-	handle.Anchored = false
-	tip.Anchored = false
-	new("WeldConstraint", { Part0 = handle, Part1 = tip }, handle)
-	tip.CFrame = handle.CFrame * CFrame.new(0, 0, -1.4)
+	local idx = (data and data.wand) or 1
+	local wcfg = Config.Wands[idx] or Config.Wands[1]
+	local wand = WandModel.build(idx, 0.2)
+	wand.Name = "CastWand"
+	local grip = wand.PrimaryPart :: BasePart
+	local tip = wand:FindFirstChild("Tip") :: BasePart
 	if hand then
 		local isR6 = hand.Name == "Right Arm"
-		handle.CFrame = (hand :: BasePart).CFrame * CFrame.new(0, if isR6 then -1 else -0.2, -0.9)
-		tip.CFrame = handle.CFrame * CFrame.new(0, 0, -1.4)
-		new("WeldConstraint", { Part0 = hand, Part1 = handle }, handle)
+		-- la varita sigue al brazo y apunta hacia delante y arriba
+		wand:PivotTo(hand.CFrame * CFrame.new(0, if isR6 then -0.9 else -0.25, 0) * CFrame.Angles(math.rad(-115), 0, 0) * CFrame.new(0, -0.6, 0))
+		WandModel.weldAll(wand)
+		local w = Instance.new("WeldConstraint")
+		w.Part0 = hand
+		w.Part1 = grip
+		w.Parent = grip
 	end
+	wand.Parent = char
+	-- aparece con un destello
+	local folder = new("Folder", { Name = "CastFx" }, workspace)
+	Fx.burst(folder, tip.Position, { WHITE, wcfg.color }, 14, 6, 0.5)
+	task.delay(1, function()
+		folder:Destroy()
+	end)
 	local charge = new("ParticleEmitter", {
-		Texture = Fx.SPARK, Rate = 30, Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(1, 3),
-		SpreadAngle = Vector2.new(180, 180), LightEmission = 0.8, Color = ColorSequence.new(WHITE, wcfg.color),
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) }),
+		Texture = Fx.SPARK, Rate = 18, Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(0.5, 2),
+		SpreadAngle = Vector2.new(180, 180), LightEmission = 0.7, Color = ColorSequence.new(WHITE, wcfg.color),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) }),
 	}, tip)
-	new("PointLight", { Color = wcfg.color, Range = 10, Brightness = 1.5 }, tip)
-	-- brazo derecho: girar el hombro (R15 o R6). Se fuerza cada frame tras las animaciones.
+	new("PointLight", { Color = wcfg.color, Range = 8, Brightness = 1.2 }, tip)
+	-- brazo derecho: girar el hombro (R15 o R6) cada frame después de las animaciones
 	local joint: any = nil
 	local upper = char:FindFirstChild("RightUpperArm")
 	if upper then
@@ -1362,28 +1399,21 @@ local function startCast()
 		joint = (char :: any).Torso:FindFirstChild("Right Shoulder")
 	end
 	local isR6 = upper == nil
-	local lift = 0
-	local function raise(k: number)
-		lift = k
-	end
-	local conn = RunService.RenderStepped:Connect(function()
+	local lift = new("NumberValue", { Value = 0 })
+	local conn = RunService.Stepped:Connect(function()
 		if joint and joint.Parent then
-			pcall(function()
-				joint.Transform = if isR6 then CFrame.Angles(0, 0, math.rad(130) * lift) else CFrame.Angles(math.rad(140) * lift, 0, 0)
-			end)
+			local k = lift.Value
+			joint.Transform = if isR6 then CFrame.Angles(0, 0, math.rad(95) * k) else CFrame.Angles(math.rad(95) * k, 0, math.rad(-8) * k)
 		end
 	end)
-	local v = new("NumberValue", { Value = 0 })
-	v.Changed:Connect(raise)
-	tween(v, 0.35, { Value = 0.75 }, Enum.EasingStyle.Back)
-	task.delay(0.5, function()
-		v:Destroy()
-	end)
+	local c: Cast = { wand = wand, tip = tip, charge = charge, lift = lift, conn = conn, animate = animate, root = root }
+	cast = c
+	-- apunta al portal (brazo recto al frente) mientras carga
+	armTo(c, 0.85, 0.35, Enum.EasingStyle.Back)
 	Sounds.play("swish", 0.6, 0.9)
-	cast = { wand = wand, tip = tip, charge = charge, raise = raise, conn = conn }
 end
 
--- Dispara: el brazo da un golpe adelante y la energía vuela de la punta al portal
+-- Dispara: brazo arriba (preparación), golpe adelante y la energía vuela de la punta al portal
 local function fireCast(color: Color3)
 	if not cast or not cast.tip then
 		return
@@ -1391,33 +1421,49 @@ local function fireCast(color: Color3)
 	local c = cast :: Cast
 	local portal = (workspace :: any).Map:FindFirstChild("Portal")
 	local P = (portal :: Model).PrimaryPart.Position
-	local v = new("NumberValue", { Value = 0.75 })
-	v.Changed:Connect(c.raise)
-	tween(v, 0.12, { Value = 1.05 }, Enum.EasingStyle.Quad)
-	task.delay(0.3, function()
-		v:Destroy()
-	end)
+	-- preparación: la varita sube por encima de la cabeza y se carga
+	armTo(c, 1.75, 0.28, Enum.EasingStyle.Quad)
+	if c.charge then
+		c.charge.Rate = 70
+	end
+	Sounds.play("energy", 0.5, 1.4)
+	task.wait(0.34)
+	-- golpe adelante
+	armTo(c, 0.8, 0.11, Enum.EasingStyle.Quad)
+	task.wait(0.1)
 	Sounds.play("whoosh", 0.8, 1.2)
+	Fx.shake(0.25)
 	local from = (c.tip :: BasePart).Position
 	local folder = new("Folder", { Name = "CastFx" }, workspace)
-	local orb = Fx.ball(folder, from, 1.4, color:Lerp(WHITE, 0.4), Enum.Material.Neon)
+	local orb = Fx.ball(folder, from, 1.3, color:Lerp(WHITE, 0.4), Enum.Material.Neon)
 	local a0 = new("Attachment", { Position = Vector3.new(0, 0.6, 0) }, orb)
 	local a1 = new("Attachment", { Position = Vector3.new(0, -0.6, 0) }, orb)
-	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.3, LightEmission = 0.8, Color = ColorSequence.new(WHITE, color), Transparency = NumberSequence.new(0, 1), FaceCamera = true }, orb)
-	Fx.burst(folder, from, { WHITE, color }, 20, 12, 0.8)
+	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.35, LightEmission = 0.8, Color = ColorSequence.new(WHITE, color), Transparency = NumberSequence.new(0, 1), FaceCamera = true }, orb)
+	Fx.burst(folder, from, { WHITE, color }, 22, 12, 0.8)
+	if c.charge then
+		c.charge.Rate = 10
+	end
+	-- la cámara sigue a la bola hasta que entra en el portal
+	local cam0 = camera.CFrame
 	local t0 = os.clock()
-	local dur = 0.45
+	local dur = 0.7
 	while true do
 		local k = math.min(1, (os.clock() - t0) / dur)
-		local e = k * k
-		orb.CFrame = CFrame.new(from:Lerp(P, e) + Vector3.new(0, math.sin(k * math.pi) * 4, 0))
+		local e = 1 - (1 - k) ^ 2
+		local pos = from:Lerp(P, e) + Vector3.new(0, math.sin(k * math.pi) * 5, 0)
+		orb.CFrame = CFrame.new(pos)
+		local look = cam0.Position:Lerp(pos - (P - from).Unit * 14 + Vector3.new(0, 4, 0), e * 0.6)
+		camera.CFrame = CFrame.lookAt(look, pos)
 		if k >= 1 then
 			break
 		end
 		RunService.RenderStepped:Wait()
 	end
 	Fx.shockwave(folder, P, color, 30, 0.5)
+	Fx.shake(0.4)
 	Sounds.play("boom", 0.5, 1.3)
+	armTo(c, 0.3, 0.4)
+	task.wait(0.25)
 	task.delay(0.6, function()
 		folder:Destroy()
 	end)
@@ -1432,6 +1478,18 @@ local function endCast()
 		if c.wand then
 			c.wand:Destroy()
 		end
+		local char = player.Character
+		for _, name in { "RightUpperArm", "Torso" } do
+			local p = char and char:FindFirstChild(name)
+			local j = p and (p:FindFirstChild("RightShoulder") or p:FindFirstChild("Right Shoulder"))
+			if j and j:IsA("Motor6D") then
+				j.Transform = CFrame.identity
+			end
+		end
+		if c.animate and c.animate:IsA("LocalScript") then
+			c.animate.Enabled = true
+		end
+		c.lift:Destroy()
 		cast = nil
 	end
 end
@@ -1444,7 +1502,7 @@ local meterClicked = false
 local meterGui: Frame
 
 local function buildMeter()
-	meterGui = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.45), Size = UDim2.fromOffset(220, 360), BackgroundTransparency = 1, Visible = false, ZIndex = 60 }, gui)
+	meterGui = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.8, 0.5), Size = UDim2.fromOffset(220, 360), BackgroundTransparency = 1, Visible = false, ZIndex = 60 }, gui)
 	local fit = new("UIScale", {}, meterGui)
 	local function doFit()
 		fit.Scale = math.clamp(camera.ViewportSize.Y / 900, 0.6, 1.1)
@@ -1559,7 +1617,7 @@ function PortalController.isBusy(): boolean
 	return busy
 end
 
-function PortalController.setToast(fn: (string, Color3?) -> ())
+function PortalController.setToast(fn: (string, Color3?, string?) -> ())
 	onToast = fn
 end
 

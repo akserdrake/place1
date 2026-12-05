@@ -59,6 +59,10 @@ local function assignPlot(player: Player)
 				local spawnPoint = plot:FindFirstChild("SpawnPoint") :: BasePart?
 				if spawnPoint then
 					task.spawn(function()
+						local hum = character:WaitForChild("Humanoid", 5) :: Humanoid?
+						if hum then
+							hum.WalkSpeed = Config.WalkSpeed
+						end
 						character:WaitForChild("HumanoidRootPart", 5)
 						task.wait(0.15)
 						character:PivotTo(spawnPoint.CFrame + Vector3.new(0, 3, 0))
@@ -402,8 +406,15 @@ end
 local function nearStall(player: Player, name: string): boolean
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local pos = MapBuilder.Stalls[name]
-	return root ~= nil and pos ~= nil and (root.Position - pos).Magnitude < 30
+	if not root then
+		return false
+	end
+	for _, pos in MapBuilder.Stalls[name] or {} do
+		if (root.Position - pos).Magnitude < 30 then
+			return true
+		end
+	end
+	return false
 end
 
 local function onSell(player: Player, uid: any)

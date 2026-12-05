@@ -116,7 +116,7 @@ local function buildGui()
 	new("UICorner", { CornerRadius = UDim.new(0, 16) }, reel)
 	new("UIStroke", { Thickness = 4, Color = Color3.new(0, 0, 0) }, reel)
 	new("UIGradient", { Color = ColorSequence.new(Color3.fromHex("3a2a66"), Color3.fromHex("1c1e2e")), Rotation = 90 }, reel)
-	reelTitle = new("TextLabel", { Size = UDim2.new(1, -20, 0, 30), Position = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = Color3.fromHex("d6b8ff"), Text = "✨ ENCANTAMIENTO", ZIndex = 21 }, reel)
+	reelTitle = new("TextLabel", { Size = UDim2.new(1, -20, 0, 30), Position = UDim2.fromOffset(10, 10), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = Color3.fromHex("d6b8ff"), Text = "ENCANTAMIENTO", ZIndex = 21 }, reel)
 	new("UIStroke", { Thickness = 2.5 }, reelTitle)
 	reelText = new("TextLabel", { Size = UDim2.new(1, -20, 0, 80), Position = UDim2.fromOffset(10, 52), BackgroundTransparency = 1, TextScaled = true, FontFace = FONT, TextColor3 = WHITE, Text = "", ZIndex = 21 }, reel)
 	new("UIStroke", { Thickness = 4 }, reelText)
@@ -471,7 +471,7 @@ function Hatch.play(_eggCF: CFrame, res: { [string]: any }, _inside: Vector3?)
 		if result.mult > 1 then
 			local ec = result.color or Color3.fromHex("c080ff")
 			reelText.Text = "x" .. result.mult .. "!"
-			reelTitle.Text = "✨ ¡ENCANTADO!"
+			reelTitle.Text = "¡ENCANTADO!"
 			pop(reel, 1.4, 0.4)
 			doFlash(0.45, ec)
 			Fx.shake(0.8 + result.mult * 0.03)
@@ -526,7 +526,7 @@ function Hatch.play(_eggCF: CFrame, res: { [string]: any }, _inside: Vector3?)
 		scaleV:Destroy()
 		spin:Destroy()
 		camV:Destroy()
-		reelTitle.Text = "✨ ENCANTAMIENTO"
+		reelTitle.Text = "ENCANTAMIENTO"
 	end)
 	if not ok then
 		warn("[Hatch] " .. tostring(err))

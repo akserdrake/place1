@@ -5,6 +5,33 @@
 local Config = {}
 local rgb = Color3.fromRGB
 
+-- Velocidad al andar (la de Roblox es 16; el mapa es grande)
+Config.WalkSpeed = 26
+
+-- Iconos de la GUI (del FOLK Icon Pack, subidos a la cuenta del juego)
+Config.Icons = {
+	shop = "rbxassetid://138562971102854",
+	paw = "rbxassetid://98174418366522",
+	book = "rbxassetid://108110854716602",
+	egg = "rbxassetid://120459523852708",
+	egg2 = "rbxassetid://136512446093365",
+	mana = "rbxassetid://85545309638752",
+	cash = "rbxassetid://126645822835462",
+	sell = "rbxassetid://139504116685115",
+	upgrade = "rbxassetid://98441122015849",
+	fire = "rbxassetid://104217135842943",
+	leaf = "rbxassetid://91827456836968",
+	close = "rbxassetid://90443501455599",
+	luck2 = "rbxassetid://118620769813176",
+	piggy = "rbxassetid://96585823327594",
+	potion = "rbxassetid://128557936202420",
+	gift = "rbxassetid://106998270298111",
+	portal = "rbxassetid://134453785855949",
+	robux = "rbxassetid://80348396109937",
+	trophy = "rbxassetid://85000242911549",
+	lock = "rbxassetid://111344317318647",
+}
+
 ----------------------------------------------------------------------
 -- Rarezas
 ----------------------------------------------------------------------
@@ -186,10 +213,10 @@ Config.Incubators = { base = 2, max = 8 } -- huevos colocados a la vez en tu rec
 export type Upgrade = { name: string, description: string, icon: string, maxLevel: number, baseCost: number, growth: number }
 
 Config.Upgrades = {
-	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "📖", maxLevel = 25, baseCost = 3000, growth = 2.15 },
-	incubator = { name = "Huevos", description = "+1 huevo a la vez en tu recinto", icon = "🥚", maxLevel = 6, baseCost = 8000, growth = 4 },
-	warmth = { name = "Calor", description = "Los huevos eclosionan un 10 % antes", icon = "🔥", maxLevel = 8, baseCost = 12000, growth = 3 },
-	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "🌿", maxLevel = 5, baseCost = 15000, growth = 3.5 },
+	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "book", maxLevel = 25, baseCost = 3000, growth = 2.15 },
+	incubator = { name = "Huevos", description = "+1 huevo a la vez en tu recinto", icon = "egg", maxLevel = 6, baseCost = 8000, growth = 4 },
+	warmth = { name = "Calor", description = "Los huevos eclosionan un 10 % antes", icon = "fire", maxLevel = 8, baseCost = 12000, growth = 3 },
+	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "leaf", maxLevel = 5, baseCost = 15000, growth = 3.5 },
 } :: { [string]: Upgrade }
 
 Config.UpgradeOrder = { "book", "incubator", "warmth", "pedestal" }
@@ -209,11 +236,11 @@ Config.Wands = {
 
 -- Tienda de Robux (los IDs de producto hay que crearlos en Roblox y ponerlos aquí)
 Config.RobuxShop = {
-	{ name = "Dinero x2", description = "Doble de dinero para siempre", icon = "💵", robux = 299, productId = 0, gamepass = true },
-	{ name = "Suerte x2", description = "Doble de suerte en los portales", icon = "🍀", robux = 399, productId = 0, gamepass = true },
-	{ name = "+2 huevos", description = "Dos huevos más a la vez", icon = "🥚", robux = 199, productId = 0, gamepass = true },
-	{ name = "Maná x2", description = "Doble de maná al leer", icon = "🔮", robux = 249, productId = 0, gamepass = true },
-	{ name = "Pack de maná", description = "+10.000 de maná al momento", icon = "✨", robux = 49, productId = 0, gamepass = false },
+	{ name = "Dinero x2", description = "Doble de dinero para siempre", icon = "piggy", robux = 299, productId = 0, gamepass = true },
+	{ name = "Suerte x2", description = "Doble de suerte en los portales", icon = "luck2", robux = 399, productId = 0, gamepass = true },
+	{ name = "+2 huevos", description = "Dos huevos más a la vez", icon = "egg2", robux = 199, productId = 0, gamepass = true },
+	{ name = "Maná x2", description = "Doble de maná al leer", icon = "potion", robux = 249, productId = 0, gamepass = true },
+	{ name = "Pack de maná", description = "+10.000 de maná al momento", icon = "gift", robux = 49, productId = 0, gamepass = false },
 }
 
 -- Música (APM "Fun and Games"; versiones disponibles por si quieres cambiarla):

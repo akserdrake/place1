@@ -17,6 +17,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local EggModel = require(ReplicatedStorage.Shared.EggModel)
+local WandModel = require(ReplicatedStorage.Shared.WandModel)
 local State = require(script.Parent.State)
 local PortalController = require(script.Parent.PortalController)
 local World = require(script.Parent.World)
@@ -121,21 +122,66 @@ local function sound(pitch: number, vol: number?)
 	Fx.sound(pitch, vol)
 end
 
+-- Icono de la GUI (imagen del pack de iconos) con sombra suave debajo. Devuelve el contenedor
+-- (se puede mover, girar o escalar) y la imagen.
+local function icon(parent: Instance, key: string, size: UDim2, pos: UDim2, z: number?, anchor: Vector2?): (Frame, ImageLabel)
+	local zz = z or (if parent:IsA("GuiObject") then parent.ZIndex + 1 else 2)
+	local box = new("Frame", { Name = "IconBox", BackgroundTransparency = 1, Size = size, Position = pos, AnchorPoint = anchor or Vector2.zero, ZIndex = zz }, parent)
+	new("ImageLabel", {
+		Name = "Shadow", BackgroundTransparency = 1, Image = Config.Icons[key] or "", ImageColor3 = BLACK, ImageTransparency = 0.6,
+		Size = UDim2.fromScale(1, 1), Position = UDim2.new(0, 2, 0, 4), ScaleType = Enum.ScaleType.Fit, ZIndex = zz,
+	}, box)
+	local img = new("ImageLabel", {
+		Name = "Icon", BackgroundTransparency = 1, Image = Config.Icons[key] or "", Size = UDim2.fromScale(1, 1),
+		ScaleType = Enum.ScaleType.Fit, ZIndex = zz + 1,
+	}, box)
+	return box, img
+end
+
+local function setIcon(box: Frame, key: string)
+	for _, c in box:GetChildren() do
+		if c:IsA("ImageLabel") then
+			c.Image = Config.Icons[key] or ""
+		end
+	end
+end
+
+-- La varita de cuadritos dentro de un visor 3D
+local function wandViewport(parent: GuiObject, idx: number, tilt: number?): ViewportFrame
+	local vf = new("ViewportFrame", {
+		BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Ambient = Color3.fromRGB(205, 205, 220),
+		LightColor = WHITE, LightDirection = Vector3.new(-1, -1, 1), ZIndex = parent.ZIndex + 1,
+	}, parent)
+	local m = WandModel.build(idx, 0.2, CFrame.Angles(0, math.rad(20), math.rad(tilt or -38)))
+	m.Parent = vf
+	local cam = new("Camera", { FieldOfView = 30 }, vf)
+	vf.CurrentCamera = cam
+	local cf, ext = m:GetBoundingBox()
+	local d = math.max(ext.X, ext.Y) * 1.6
+	cam.CFrame = CFrame.lookAt(cf.Position + Vector3.new(0, 0, -d), cf.Position)
+	return vf
+end
+
 ----------------------------------------------------------------------
 -- Avisos: banda verde arriba en el centro
 ----------------------------------------------------------------------
 local toastGui: ScreenGui
 local toastStack: Frame
-function UI.toast(msg: string, color: Color3?)
+function UI.toast(msg: string, color: Color3?, iconKey: string?)
 	local c = color or COL.green1
 	local f = new("Frame", { Size = UDim2.fromOffset(10, 40), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = c, ZIndex = 60 }, toastStack)
 	corner(f, 10)
 	stroke(f, 3)
 	grad(f, c:Lerp(WHITE, 0.25), c:Lerp(BLACK, 0.15))
-	new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16) }, f)
+	new("UIPadding", { PaddingLeft = UDim.new(0, if iconKey then 8 else 16), PaddingRight = UDim.new(0, 16) }, f)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, f)
+	if iconKey then
+		local box = icon(f, iconKey, UDim2.fromOffset(38, 38), UDim2.new(), 61)
+		box.LayoutOrder = 0
+	end
 	local l = new("TextLabel", {
 		BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40),
-		FontFace = FONT, TextSize = 24, TextColor3 = WHITE, Text = msg, ZIndex = 61,
+		FontFace = FONT, TextSize = 24, TextColor3 = WHITE, Text = msg, ZIndex = 61, LayoutOrder = 1,
 	}, f)
 	new("UIStroke", { Thickness = 2.4, Color = BLACK }, l)
 	local sc = new("UIScale", { Scale = 0.2 }, f)
@@ -180,6 +226,8 @@ local manaSub: TextLabel
 local coinsLabel: TextLabel
 local coinsSub: TextLabel
 local hintLabel: TextLabel
+local hintFrame: Frame
+local hintIcon: Frame
 local screens: { [string]: ScreenGui } = {}
 
 local function openScreen(name: string)
@@ -188,7 +236,7 @@ local function openScreen(name: string)
 	end
 end
 
-local function sideButton(parent: Instance, y: number, icon: string, name: string, c1: Color3, c2: Color3, opens: string)
+local function sideButton(parent: Instance, y: number, iconKey: string, name: string, c1: Color3, c2: Color3, opens: string)
 	local b = new("TextButton", {
 		Name = name, Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(84, 84), Position = UDim2.fromOffset(0, y),
 		BackgroundColor3 = COL.panel2, ZIndex = 3,
@@ -199,17 +247,26 @@ local function sideButton(parent: Instance, y: number, icon: string, name: strin
 	local inner = new("Frame", { Size = UDim2.new(1, -14, 1, -14), Position = UDim2.fromOffset(7, 7), BackgroundColor3 = c1, ZIndex = 3 }, b)
 	corner(inner, 12)
 	grad(inner, c1, c2)
-	text(inner, { Text = icon, Size = UDim2.fromScale(0.8, 0.7), Position = UDim2.fromScale(0.1, 0.02), ZIndex = 4, strokeT = 0 })
-	text(b, { Text = name, Size = UDim2.new(1, 16, 0, 24), Position = UDim2.new(0, -8, 1, -18), ZIndex = 6, strokeT = 3 })
+	-- brillo arriba del cuadro de color
+	local shine = new("Frame", { Size = UDim2.new(1, -10, 0.4, 0), Position = UDim2.fromOffset(5, 4), BackgroundColor3 = WHITE, BackgroundTransparency = 0.82, ZIndex = 3 }, inner)
+	corner(shine, 9)
+	local ic = icon(b, iconKey, UDim2.fromOffset(76, 76), UDim2.new(0.5, 0, 0.5, -8), 5, Vector2.new(0.5, 0.5))
+	text(b, { Text = name, Size = UDim2.new(1, 16, 0, 24), Position = UDim2.new(0, -8, 1, -18), ZIndex = 8, strokeT = 3 })
+	b.MouseEnter:Connect(function()
+		TweenService:Create(ic, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Rotation = -10, Size = UDim2.fromOffset(84, 84) }):Play()
+	end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(ic, TweenInfo.new(0.2), { Rotation = 0, Size = UDim2.fromOffset(76, 76) }):Play()
+	end)
 	pressable(b, function()
 		sound(1.3, 0.3)
 		openScreen(opens)
 	end)
 end
 
-local function statRow(parent: Instance, y: number, icon: string, color: Color3): (TextLabel, TextLabel)
+local function statRow(parent: Instance, y: number, iconKey: string, color: Color3): (TextLabel, TextLabel)
 	local row = new("Frame", { Size = UDim2.fromOffset(300, 46), Position = UDim2.fromOffset(0, y), BackgroundTransparency = 1 }, parent)
-	text(row, { Text = icon, Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(0, 2), strokeT = 0 })
+	icon(row, iconKey, UDim2.fromOffset(48, 48), UDim2.fromOffset(-2, -2), 3)
 	local main = text(row, { Text = "0", Size = UDim2.fromOffset(250, 40), Position = UDim2.fromOffset(50, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = color, strokeT = 3 })
 	local sub = text(row, { Text = "", Size = UDim2.fromOffset(250, 18), Position = UDim2.fromOffset(52, 38), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = WHITE, strokeT = 2 })
 	return main, sub
@@ -219,21 +276,26 @@ local function buildHud()
 	hud = new("ScreenGui", { Name = "HUD", ResetOnSpawn = false, DisplayOrder = 8, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, playerGui)
 	local left = new("Frame", { Name = "Left", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.42, 0), Size = UDim2.fromOffset(90, 330) }, hud)
 	fitScale(left, 900)
-	sideButton(left, 0, "🛒", "Tienda", hex("ff5a6e"), hex("c4203a"), "Shop")
-	sideButton(left, 108, "🐾", "Animales", hex("ffb03a"), hex("e0661a"), "Bag")
-	sideButton(left, 216, "📖", "Índice", hex("4fb6ff"), hex("1f62d8"), "Index")
+	sideButton(left, 0, "shop", "Tienda", hex("ff5a6e"), hex("c4203a"), "Shop")
+	sideButton(left, 108, "paw", "Animales", hex("ffb03a"), hex("e0661a"), "Bag")
+	sideButton(left, 216, "book", "Índice", hex("4fb6ff"), hex("1f62d8"), "Index")
 
 	local stats = new("Frame", { Name = "Stats", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 18, 1, -16), Size = UDim2.fromOffset(300, 180) }, hud)
 	fitScale(stats, 900)
-	eggsLabel, eggsSub = statRow(stats, 0, "🥚", COL.blue)
-	manaLabel, manaSub = statRow(stats, 60, "🔮", COL.purple)
-	coinsLabel, coinsSub = statRow(stats, 120, "💵", COL.money)
+	eggsLabel, eggsSub = statRow(stats, 0, "egg", COL.blue)
+	manaLabel, manaSub = statRow(stats, 60, "mana", COL.purple)
+	coinsLabel, coinsSub = statRow(stats, 120, "cash", COL.money)
 
-	hintLabel = text(hud, {
-		Text = "", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 8), Size = UDim2.new(0.6, 0, 0, 28),
-		TextColor3 = hex("ffe14a"), strokeT = 2.6,
-	})
-	new("UISizeConstraint", { MaxSize = Vector2.new(640, 28) }, hintLabel)
+	-- pista de arriba: icono + texto, centrados
+	hintFrame = new("Frame", { Name = "Hint", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.fromOffset(0, 38), AutomaticSize = Enum.AutomaticSize.X }, hud)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, hintFrame)
+	hintIcon = icon(hintFrame, "book", UDim2.fromOffset(36, 36), UDim2.new(), 3)
+	hintIcon.LayoutOrder = 0
+	hintLabel = new("TextLabel", {
+		BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), FontFace = FONT,
+		TextSize = 24, TextColor3 = hex("ffe14a"), Text = "", LayoutOrder = 1, ZIndex = 3,
+	}, hintFrame)
+	new("UIStroke", { Thickness = 2.6, Color = BLACK, LineJoinMode = Enum.LineJoinMode.Round }, hintLabel)
 end
 
 ----------------------------------------------------------------------
@@ -294,7 +356,7 @@ local function placeThing(kind: string, uid: number)
 	task.spawn(function()
 		local res = Remotes.func("Place"):InvokeServer(kind, uid)
 		if res and res.ok then
-			UI.toast(if kind == "egg" then "🥚 ¡Huevo en el nido!" else "🐾 ¡Al prado!")
+			UI.toast(if kind == "egg" then "¡Huevo colocado!" else "¡Al prado!", nil, if kind == "egg" then "egg" else "paw")
 		elseif res and res.msg then
 			UI.toast(res.msg, COL.red1)
 		end
@@ -388,12 +450,13 @@ local actionBtn: TextButton
 local actionLabel: TextLabel
 local actionSub: TextLabel
 local actionMode = ""
+local actionIcon: Frame
 
 local MODES = {
-	conjure = { text = "CONJURAR", c1 = hex("d46bff"), c2 = hex("8a1fe0") },
-	read = { text = "LEER", c1 = hex("ffd84a"), c2 = hex("f08a10") },
-	stop = { text = "PARAR", c1 = hex("ff7ab8"), c2 = hex("e0306e") },
-	hatch = { text = "ABRIR HUEVO", c1 = COL.green1, c2 = COL.green2 },
+	conjure = { text = "CONJURAR", c1 = hex("d46bff"), c2 = hex("8a1fe0"), icon = "portal" },
+	read = { text = "LEER", c1 = hex("ffd84a"), c2 = hex("f08a10"), icon = "book" },
+	stop = { text = "PARAR", c1 = hex("ff7ab8"), c2 = hex("e0306e"), icon = "close" },
+	hatch = { text = "ABRIR HUEVO", c1 = COL.green1, c2 = COL.green2, icon = "egg" },
 }
 
 local function doAction()
@@ -422,7 +485,8 @@ local function buildAction()
 	-- brillo superior
 	local shine = new("Frame", { Size = UDim2.new(1, -24, 0.35, 0), Position = UDim2.fromOffset(12, 5), BackgroundColor3 = WHITE, BackgroundTransparency = 0.7, ZIndex = 4 }, actionBtn)
 	corner(shine, 20)
-	actionLabel = text(actionBtn, { Text = "CONJURAR", Size = UDim2.new(1, -40, 0.72, 0), Position = UDim2.fromOffset(20, 9), ZIndex = 5, strokeT = 3.2 })
+	actionLabel = text(actionBtn, { Text = "CONJURAR", Size = UDim2.new(1, -86, 0.72, 0), Position = UDim2.fromOffset(62, 9), ZIndex = 5, strokeT = 3.2 })
+	actionIcon = icon(actionBtn, "portal", UDim2.fromOffset(78, 78), UDim2.new(0, 22, 0.5, -2), 6, Vector2.new(0.5, 0.5))
 	local key = new("Frame", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -26, 0, -10), BackgroundColor3 = COL.panel2, ZIndex = 6 }, actionBtn)
 	corner(key, 8)
 	stroke(key, 2.5)
@@ -446,6 +510,7 @@ local function setMode(mode: string)
 	if mode ~= "" then
 		local m = MODES[mode]
 		actionLabel.Text = m.text
+		setIcon(actionIcon, m.icon)
 		local g = actionBtn:FindFirstChildOfClass("UIGradient") :: UIGradient
 		g.Color = ColorSequence.new(m.c1, m.c2)
 		local s = actionBtn:FindFirstChild("Press") :: UIScale
@@ -610,9 +675,9 @@ local shopList: ScrollingFrame
 local bagList: ScrollingFrame
 local indexList: ScrollingFrame
 
-local function window(name: string, title: string, icon: string): (ScreenGui, ScrollingFrame)
+local function window(name: string, title: string, iconKey: string, height: number?): (ScreenGui, ScrollingFrame)
 	local g = new("ScreenGui", { Name = name, ResetOnSpawn = false, DisplayOrder = 20, Enabled = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, playerGui)
-	local root = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(660, 470), BackgroundColor3 = COL.panel, ZIndex = 2 }, g)
+	local root = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(660, height or 470), BackgroundColor3 = COL.panel, ZIndex = 2 }, g)
 	corner(root, 16)
 	stroke(root, 4)
 	fitScale(root, 820)
@@ -622,12 +687,16 @@ local function window(name: string, title: string, icon: string): (ScreenGui, Sc
 	new("Frame", { Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 1, -16), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, head):FindFirstChild("x")
 	local fill = head:FindFirstChildOfClass("Frame") :: Frame
 	grad(fill, COL.head1, COL.head2, 0)
-	text(head, { Text = icon .. "  " .. title, Size = UDim2.new(1, -90, 0, 38), Position = UDim2.fromOffset(18, 9), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5, strokeT = 3 })
-	local close = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromOffset(46, 46), Position = UDim2.new(1, -54, 0, 5), BackgroundColor3 = WHITE, ZIndex = 6 }, head)
-	corner(close, 10)
-	stroke(close, 3)
-	grad(close, COL.red1, COL.red2)
-	text(close, { Text = "X", ZIndex = 7, Size = UDim2.fromScale(0.7, 0.7), Position = UDim2.fromScale(0.15, 0.15), strokeT = 2.6 })
+	-- icono grande que sobresale por arriba a la izquierda
+	if iconKey == "wand" then
+		local holder = new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(78, 78), Position = UDim2.fromOffset(4, -20), ZIndex = 6 }, head)
+		wandViewport(holder, 7, -40)
+	else
+		icon(head, iconKey, UDim2.fromOffset(74, 74), UDim2.fromOffset(6, -18), 6)
+	end
+	text(head, { Text = title, Size = UDim2.new(1, -170, 0, 38), Position = UDim2.fromOffset(90, 9), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5, strokeT = 3 })
+	local close = new("ImageButton", { Image = "", BackgroundTransparency = 1, AutoButtonColor = false, Size = UDim2.fromOffset(58, 58), Position = UDim2.new(1, -46, 0, -14), ZIndex = 6 }, head)
+	icon(close, "close", UDim2.fromScale(1, 1), UDim2.new(), 7)
 	pressable(close, function()
 		g.Enabled = false
 	end)
@@ -657,12 +726,18 @@ local function clear(list: ScrollingFrame)
 	end
 end
 
-local function greenButton(parent: Instance, label: string, size: UDim2, pos: UDim2, enabled: boolean, fn: () -> ()): TextButton
+local function greenButton(parent: Instance, label: string, size: UDim2, pos: UDim2, enabled: boolean, fn: () -> (), iconKey: string?): TextButton
 	local b = new("TextButton", { Text = "", AutoButtonColor = false, Size = size, Position = pos, BackgroundColor3 = WHITE, ZIndex = 6 }, parent)
 	corner(b, 10)
 	stroke(b, 3)
 	grad(b, if enabled then COL.green1 else hex("8a8a9a"), if enabled then COL.green2 else hex("555566"))
-	text(b, { Text = label, Size = UDim2.new(1, -12, 1, -8), Position = UDim2.fromOffset(6, 4), ZIndex = 7, strokeT = 2.6 })
+	if iconKey then
+		local h = size.Y.Offset
+		icon(b, iconKey, UDim2.fromOffset(h + 6, h + 6), UDim2.new(0, 4 + h / 2, 0.5, 0), 8, Vector2.new(0.5, 0.5))
+		text(b, { Text = label, Size = UDim2.new(1, -(h + 16), 1, -8), Position = UDim2.fromOffset(h + 8, 4), ZIndex = 7, strokeT = 2.6 })
+	else
+		text(b, { Text = label, Size = UDim2.new(1, -12, 1, -8), Position = UDim2.fromOffset(6, 4), ZIndex = 7, strokeT = 2.6 })
+	end
 	pressable(b, fn)
 	return b
 end
@@ -682,11 +757,12 @@ local function rebuildShop()
 		local iconBox = new("Frame", { Size = UDim2.fromOffset(64, 64), Position = UDim2.fromOffset(10, 10), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
 		corner(iconBox, 10)
 		stroke(iconBox, 2.5)
-		text(iconBox, { Text = item.icon, Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.1, 0.1), ZIndex = 6, strokeT = 0 })
+		grad(iconBox, COL.tileHi:Lerp(WHITE, 0.1), COL.panel)
+		icon(iconBox, item.icon, UDim2.fromOffset(74, 74), UDim2.fromScale(0.5, 0.5), 6, Vector2.new(0.5, 0.5))
 		text(row, { Text = item.name, Size = UDim2.new(1, -300, 0, 30), Position = UDim2.fromOffset(88, 12), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
 		text(row, { Text = item.description, Size = UDim2.new(1, -300, 0, 22), Position = UDim2.fromOffset(88, 46), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = hex("cfd3ff"), ZIndex = 6, strokeT = 2 })
 		local ready = (item.productId or 0) > 0
-		greenButton(row, if ready then "R$ " .. item.robux else "Próximamente", UDim2.fromOffset(180, 54), UDim2.new(1, -194, 0, 15), ready, function()
+		greenButton(row, if ready then tostring(item.robux) else "Pronto", UDim2.fromOffset(180, 54), UDim2.new(1, -194, 0, 15), ready, function()
 			if ready then
 				local MPS = game:GetService("MarketplaceService")
 				if item.gamepass then
@@ -695,7 +771,7 @@ local function rebuildShop()
 					MPS:PromptProductPurchase(player, item.productId)
 				end
 			end
-		end)
+		end, if ready then "robux" else nil)
 	end
 end
 
@@ -720,7 +796,8 @@ local function rebuildUpgrade()
 	local iconBox = new("Frame", { Size = UDim2.fromOffset(90, 90), Position = UDim2.fromOffset(12, 12), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
 	corner(iconBox, 12)
 	stroke(iconBox, 2.5)
-	text(iconBox, { Text = u.icon, Size = UDim2.fromScale(0.8, 0.8), Position = UDim2.fromScale(0.1, 0.1), ZIndex = 6, strokeT = 0 })
+	grad(iconBox, COL.tileHi:Lerp(WHITE, 0.1), COL.panel)
+	icon(iconBox, u.icon, UDim2.fromOffset(100, 100), UDim2.fromScale(0.5, 0.5), 6, Vector2.new(0.5, 0.5))
 	text(row, { Text = u.name .. "  ·  Nivel " .. lvl .. " / " .. u.maxLevel, Size = UDim2.new(1, -130, 0, 34), Position = UDim2.fromOffset(116, 14), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
 	text(row, { Text = u.description, Size = UDim2.new(1, -130, 0, 24), Position = UDim2.fromOffset(116, 54), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = hex("cfd3ff"), ZIndex = 6, strokeT = 2 })
 	-- barra de nivel
@@ -732,16 +809,16 @@ local function rebuildUpgrade()
 	if maxed then
 		greenButton(row, "¡MÁXIMO!", UDim2.fromOffset(220, 40), UDim2.new(0.5, -110, 1, -48), false, function() end)
 	else
-		greenButton(row, "MEJORAR  💵 " .. fmt(cost), UDim2.fromOffset(260, 40), UDim2.new(0.5, -130, 1, -48), data.coins >= cost, function()
+		greenButton(row, "MEJORAR  $" .. fmt(cost), UDim2.fromOffset(280, 40), UDim2.new(0.5, -140, 1, -48), data.coins >= cost, function()
 			local res = Remotes.func("Buy"):InvokeServer(key)
 			if res and res.ok then
-				UI.toast("¡" .. u.name .. " mejorado a nivel " .. (lvl + 1) .. "!")
+				UI.toast("¡" .. u.name .. " mejorado a nivel " .. (lvl + 1) .. "!", nil, "upgrade")
 				Sounds.play("levelup", 0.8)
 				Sounds.play("coin", 0.6)
 			elseif res and res.msg then
 				UI.toast(res.msg, COL.red1)
 			end
-		end)
+		end, "upgrade")
 	end
 end
 
@@ -777,7 +854,8 @@ local function rebuildSell()
 	corner(allBtn, 10)
 	stroke(allBtn, 3)
 	grad(allBtn, COL.red1, COL.red2)
-	text(allBtn, { Text = "VENDER LA BOLSA\n$" .. fmt(bagTotal), Size = UDim2.new(1, -10, 1, -10), Position = UDim2.fromOffset(5, 5), ZIndex = 7, strokeT = 2.4 })
+	icon(allBtn, "sell", UDim2.fromOffset(58, 58), UDim2.new(0.5, 0, 0, 2), 8, Vector2.new(0.5, 0))
+	text(allBtn, { Text = "VENDER TODO\n$" .. fmt(bagTotal), Size = UDim2.new(1, -10, 0, 38), Position = UDim2.new(0, 5, 1, -42), ZIndex = 7, strokeT = 2.4 })
 	pressable(allBtn, function()
 		if bagN == 0 then
 			UI.toast("No tienes criaturas en la bolsa", COL.red1)
@@ -792,7 +870,7 @@ local function rebuildSell()
 				end
 			end
 		end
-		UI.toast("+$" .. fmt(total) .. " por vender")
+		UI.toast("+$" .. fmt(total) .. " por vender", nil, "cash")
 		Sounds.play("coin", 0.9)
 	end)
 	text(first, { Text = "Las del prado no se venden solas", Size = UDim2.fromOffset(112, 40), Position = UDim2.fromOffset(0, 106), ZIndex = 6, strokeT = 2, TextColor3 = hex("cfd3ff") })
@@ -812,7 +890,7 @@ local function rebuildSell()
 		pressable(b, function()
 			local res = Remotes.func("Sell"):InvokeServer(c.uid)
 			if res and res.ok then
-				UI.toast("+$" .. fmt(res.value) .. " por vender")
+				UI.toast("+$" .. fmt(res.value) .. " por vender", nil, "cash")
 				Sounds.play("coin", 0.8)
 			elseif res and res.msg then
 				UI.toast(res.msg, COL.red1)
@@ -840,28 +918,28 @@ local function rebuildWands()
 		corner(row, 12)
 		stroke(row, 3)
 		grad(row, w.color:Lerp(COL.tile, 0.65), COL.tile)
-		-- dibujo de la varita: palo + punta de su color
-		local stick = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 39), Size = UDim2.fromOffset(8, 56), Rotation = 35, BackgroundColor3 = hex("6b4428"), ZIndex = 6 }, row)
-		corner(stick, 4)
-		stroke(stick, 2)
-		local tip = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(58, 18), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = w.color, ZIndex = 7 }, row)
-		corner(tip, 999)
-		stroke(tip, 2)
-		text(row, { Text = w.name, Size = UDim2.new(1, -320, 0, 30), Position = UDim2.fromOffset(84, 10), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
-		text(row, { Text = string.format("🍀 Suerte x%.2f", w.luck), Size = UDim2.new(1, -320, 0, 22), Position = UDim2.fromOffset(84, 44), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = COL.green1, ZIndex = 6, strokeT = 2 })
-		local label = if equipped then "EQUIPADA" elseif owned then "EQUIPAR" else "💵 " .. fmt(w.price)
+		-- la varita de verdad (de cuadritos) en 3D
+		local box = new("Frame", { Size = UDim2.fromOffset(70, 70), Position = UDim2.fromOffset(6, 4), BackgroundColor3 = COL.panel, ZIndex = 5 }, row)
+		corner(box, 10)
+		stroke(box, 2.5)
+		grad(box, w.color:Lerp(COL.panel, 0.55), COL.panel)
+		wandViewport(box, i)
+		text(row, { Text = w.name, Size = UDim2.new(1, -320, 0, 30), Position = UDim2.fromOffset(88, 10), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6 })
+		icon(row, "luck2", UDim2.fromOffset(26, 26), UDim2.fromOffset(88, 42), 6)
+		text(row, { Text = string.format("Suerte x%.2f", w.luck), Size = UDim2.new(1, -350, 0, 22), Position = UDim2.fromOffset(118, 44), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = COL.green1, ZIndex = 6, strokeT = 2 })
+		local label = if equipped then "EQUIPADA" elseif owned then "EQUIPAR" else "$" .. fmt(w.price)
 		greenButton(row, label, UDim2.fromOffset(190, 50), UDim2.new(1, -204, 0, 14), not equipped and (owned or data.coins >= w.price), function()
 			if equipped then
 				return
 			end
 			local res = Remotes.func("Wand"):InvokeServer(i)
 			if res and res.ok then
-				UI.toast(if owned then "🪄 " .. w.name .. " equipada" else "🪄 ¡Has comprado la " .. w.name .. "!")
+				UI.toast(if owned then w.name .. " equipada" else "¡Has comprado la " .. w.name .. "!", nil, "portal")
 				Sounds.play(if owned then "click" else "levelup", 0.8)
 			elseif res and res.msg then
 				UI.toast(res.msg, COL.red1)
 			end
-		end)
+		end, if equipped or owned then nil else "cash")
 	end
 end
 
@@ -887,7 +965,7 @@ local function rebuildBag()
 	greenButton(first, "EQUIPAR LOS MEJORES", UDim2.fromOffset(112, 90), UDim2.fromOffset(0, 0), #list > 0, function()
 		local res = Remotes.func("EquipBest"):InvokeServer()
 		if res and res.ok then
-			UI.toast("⭐ ¡Las mejores al prado!")
+			UI.toast("¡Las mejores al prado!", nil, "paw")
 			sound(1.5, 0.5)
 		end
 	end)
@@ -957,9 +1035,10 @@ local function rebuildIndex()
 		local done = data.claimed and data.claimed[tostring(wi)]
 		local reward = Config.WorldReward
 		text(head, {
-			Text = string.format("Mundo %d · %s   (%d/%d)", wi, w.name, wf, #ids) .. (if done then "   ✅ COMPLETADO" else "   🎁 $" .. fmt(reward.coins[wi] or 0) .. " y +" .. math.floor(reward.incomeBonus * 100) .. "% de dinero"),
-			Size = UDim2.new(1, -20, 1, -10), Position = UDim2.fromOffset(12, 5), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
+			Text = string.format("Mundo %d · %s   (%d/%d)", wi, w.name, wf, #ids) .. (if done then "   COMPLETADO" else "   Premio: $" .. fmt(reward.coins[wi] or 0) .. " y +" .. math.floor(reward.incomeBonus * 100) .. "% de dinero"),
+			Size = UDim2.new(1, -70, 1, -10), Position = UDim2.fromOffset(12, 5), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5,
 		})
+		icon(head, if done then "trophy" else "gift", UDim2.fromOffset(46, 46), UDim2.new(1, -52, 0.5, 0), 6, Vector2.new(0, 0.5))
 		order += 1
 		local row = new("Frame", { Size = UDim2.new(1, 0, 0, 120), BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 4 }, indexList)
 		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 10) }, row)
@@ -979,17 +1058,17 @@ local function rebuildIndex()
 end
 
 local function buildWindows()
-	local _, s = window("Shop", "Tienda", "🛒")
+	local _, s = window("Shop", "Tienda", "robux")
 	shopList = s
-	local _, b = window("Bag", "Animales", "🐾")
+	local _, b = window("Bag", "Animales", "paw")
 	bagList = b
-	local _, ix = window("Index", "Índice de animales", "📖")
+	local _, ix = window("Index", "Índice de animales", "book")
 	indexList = ix
-	local _, up = window("Upgrade", "Mejorar", "⬆️")
+	local _, up = window("Upgrade", "Mejorar", "upgrade", 240)
 	upgradeList = up
-	local _, sl = window("Sell", "Vender", "💵")
+	local _, sl = window("Sell", "Vender", "sell")
 	sellList = sl
-	local _, wl = window("Wands", "Varitas", "🪄")
+	local _, wl = window("Wands", "Varitas", "wand")
 	wandList = wl
 	local builders = { Shop = rebuildShop, Bag = rebuildBag, Index = rebuildIndex, Upgrade = rebuildUpgrade, Sell = rebuildSell, Wands = rebuildWands }
 	for name, g in screens do
@@ -1039,8 +1118,12 @@ local function buildGuide()
 	}, targetPart)
 end
 
-local function guide(msg: string, target: Vector3?)
+local function guide(msg: string, target: Vector3?, iconKey: string?)
 	hintLabel.Text = msg
+	hintIcon.Visible = msg ~= "" and iconKey ~= nil
+	if iconKey then
+		setIcon(hintIcon, iconKey)
+	end
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	if target and root then
@@ -1141,26 +1224,26 @@ local function update(dt: number)
 	end
 
 	if busy then
-		hintLabel.Visible = false
+		hintFrame.Visible = false
 		beam.Enabled = false
 		return
 	end
-	hintLabel.Visible = true
+	hintFrame.Visible = true
 	local ready, eggModel = World.readyEggs()
 	if not data then
 		guide("", nil)
 	elseif ready > 0 and not reading then
-		guide("🥚 ¡Huevo listo! Ábrelo en tu recinto", if eggModel then eggModel:GetPivot().Position + Vector3.new(0, 3, 0) else nil)
+		guide("¡Huevo listo! Ábrelo en tu recinto", if eggModel then eggModel:GetPivot().Position + Vector3.new(0, 3, 0) else nil, "egg")
 	elseif not reading and #(data.creatures or {}) > 0 and (data.income or 0) <= 0 then
-		guide("🐾 Toca tu criatura abajo para soltarla en el prado", nil)
+		guide("Toca tu criatura abajo para soltarla en el prado", nil, "paw")
 	elseif not reading and hasBagEgg(data) and placedEggCount(data) < (data.incubators or 2) then
-		guide("🥚 Toca el huevo de abajo y déjalo en el suelo de tu recinto", nil)
+		guide("Toca el huevo de abajo y déjalo en el suelo de tu recinto", nil, "egg")
 	elseif reading then
 		guide("", nil)
 	elseif (data.totalConjured or 0) == 0 and mana < 10 then
-		guide("📖 Siéntate en tu rincón de lectura a por maná", if seat then seat.Position + Vector3.new(0, 2, 0) else nil)
+		guide("Siéntate en tu máquina de lectura a por maná", if seat then seat.Position + Vector3.new(0, 2, 0) else nil, "book")
 	else
-		guide(if (data.totalConjured or 0) < 3 then "🔮 Ve al PORTAL y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then PORTAL_POS - Vector3.new(0, 12, 0) else nil)
+		guide(if (data.totalConjured or 0) < 3 then "Ve al PORTAL y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then PORTAL_POS - Vector3.new(0, 12, 0) else nil, "portal")
 	end
 end
 
@@ -1177,7 +1260,7 @@ function UI.init()
 	rebuildHotbar()
 	Remotes.event("Reward").OnClientEvent:Connect(function(r)
 		local w = Config.Worlds[r.world]
-		UI.toast(string.format("🏆 ¡MUNDO %d COMPLETADO! +$%s y dinero x%.2f", r.world, fmt(r.coins), r.bonus), w and w.color or COL.gold)
+		UI.toast(string.format("¡MUNDO %d COMPLETADO! +$%s y dinero x%.2f", r.world, fmt(r.coins), r.bonus), w and w.color or COL.gold, "trophy")
 		sound(1, 0.8)
 		Fx.shakePlayer(0.5, 0.5)
 	end)

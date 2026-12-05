@@ -9,6 +9,7 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 
 local Sounds = require(script.Parent.Sounds)
+local Config = require(game:GetService("ReplicatedStorage"):WaitForChild("Shared"):WaitForChild("Config"))
 
 local Fx = {}
 
@@ -266,7 +267,7 @@ function Fx.freeze(on: boolean)
 	local char = game:GetService("Players").LocalPlayer.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
 	if hum then
-		hum.WalkSpeed = if on then 0 else 16
+		hum.WalkSpeed = if on then 0 else Config.WalkSpeed
 		hum.JumpPower = if on then 0 else 50
 	end
 end

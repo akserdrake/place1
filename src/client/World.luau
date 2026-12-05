@@ -12,6 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local CreatureModel = require(ReplicatedStorage.Shared.CreatureModel)
 local ModelAnimator = require(ReplicatedStorage.Shared.ModelAnimator)
+local ReadingRig = require(ReplicatedStorage.Shared.ReadingRig)
 local Hatch = require(script.Parent.Hatch)
 local Fx = require(script.Parent.Fx)
 local Sounds = require(script.Parent.Sounds)
@@ -24,12 +25,12 @@ local AURA_HOT = Color3.fromHex("ffe600")
 local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 local MEADOW = { -26, 26, -6, 30 } -- zona del prado en coordenadas locales del recinto
 
-local onToast: ((string, Color3?) -> ())? = nil
+local onToast: ((string, Color3?, string?) -> ())? = nil
 local onOpen: ((string, string?) -> ())? = nil
 function World.setOpenHandler(fn: (string, string?) -> ())
 	onOpen = fn
 end
-function World.setToast(fn: (string, Color3?) -> ())
+function World.setToast(fn: (string, Color3?, string?) -> ())
 	onToast = fn
 end
 
@@ -217,16 +218,33 @@ local function updateNook()
 		;(seatPrompt :: ProximityPrompt).Triggered:Connect(World.startReading)
 	end
 	;(seatPrompt :: ProximityPrompt).Enabled = player:GetAttribute("Reading") ~= true
-	-- el libro del rincón flota un poco
-	local nook = seat.Parent :: Model
-	local pages = nook:FindFirstChild("Pages") :: BasePart?
-	if pages then
-		local base = pages:GetAttribute("BaseCF") :: CFrame?
-		if not base then
-			base = pages.CFrame
-			pages:SetAttribute("BaseCF", base)
+end
+
+-- Piezas que se mueven en los arcos de lectura (medallón, engranajes, gemas...)
+local archT = 0
+local function animateArches(dt: number)
+	archT += dt
+	local map = workspace:FindFirstChild("Map")
+	local plots = map and map:FindFirstChild("Plots")
+	if not plots then
+		return
+	end
+	local eye = workspace.CurrentCamera.CFrame.Position
+	for _, plot in plots:GetChildren() do
+		local nook = plot:FindFirstChild("ReadingNook")
+		local arch = nook and nook:FindFirstChild("Arch")
+		if arch and (nook:GetPivot().Position - eye).Magnitude < 220 then
+			for _, mv in arch:GetChildren() do
+				if mv:IsA("Model") and mv.PrimaryPart then
+					local hinge = mv:GetAttribute("BaseCF") :: CFrame?
+					if not hinge then
+						hinge = mv.PrimaryPart.CFrame
+						mv:SetAttribute("BaseCF", hinge)
+					end
+					mv:PivotTo((hinge :: CFrame) * ReadingRig.offset(mv:GetAttribute("Piece") :: string, archT))
+				end
+			end
 		end
-		pages.CFrame = (base :: CFrame) * CFrame.new(0, 0.3 + math.sin(os.clock() * 2) * 0.15, 0)
 	end
 end
 
@@ -384,7 +402,7 @@ local function updateEggs()
 				egg:SetAttribute("BaseCF", base)
 			end
 			if left <= 0 then
-				ui.label.Text = "¡LISTO! 🥚"
+				ui.label.Text = "¡LISTO!"
 				ui.label.TextColor3 = Color3.fromHex("8cff00")
 				ui.prompt.Enabled = true
 				-- el huevo listo se mueve: quiere salir
@@ -563,16 +581,26 @@ end
 
 local function setupStalls()
 	local map = workspace:WaitForChild("Map")
-	for _, kind in { "Sell", "Wand" } do
-		local st = map:WaitForChild(kind .. "Stall", 20)
-		if st then
-			local counter = st:WaitForChild("Counter") :: BasePart
-			makePrompt(counter, if kind == "Sell" then "Vender" else "Ver varitas", if kind == "Sell" then "Tienda" else "Varitas", function()
-				if onOpen then
-					onOpen(if kind == "Sell" then "Sell" else "Wands")
-				end
-			end)
+	-- con streaming las tiendas llegan cuando te acercas: se preparan al aparecer
+	local function add(st: Instance)
+		local kind = st:GetAttribute("Stall")
+		if not kind then
+			return
 		end
+		task.spawn(function()
+			local counter = st:WaitForChild("Counter", 60) :: BasePart?
+			if counter and not counter:FindFirstChildOfClass("ProximityPrompt") then
+				makePrompt(counter, if kind == "Sell" then "Vender" else "Ver varitas", if kind == "Sell" then "Tienda" else "Varitas", function()
+					if onOpen then
+						onOpen(if kind == "Sell" then "Sell" else "Wands")
+					end
+				end)
+			end
+		end)
+	end
+	map.ChildAdded:Connect(add)
+	for _, st in map:GetChildren() do
+		add(st)
 	end
 end
 
@@ -678,7 +706,7 @@ function World.startPlacing(egg: { [string]: any })
 				if res and res.ok then
 					Sounds.play("egg", 0.8)
 					if onToast then
-						onToast("🥚 ¡Huevo colocado! Empieza a incubarse")
+						onToast("¡Huevo colocado! Empieza a incubarse", nil, "egg")
 					end
 					World.cancelPlacing()
 				elseif res and res.msg and onToast then
@@ -718,6 +746,7 @@ function World.init()
 		safe("nook", updateNook :: any, dt)
 		safe("signs", updateSigns :: any, dt)
 		safe("creatures", updateCreatures, dt)
+		safe("arches", animateArches, dt)
 	end)
 	print("[World] listo")
 end
