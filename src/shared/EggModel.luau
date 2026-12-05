@@ -24,9 +24,9 @@ local function part(parent: Instance, size: Vector3, cf: CFrame, color: Color3, 
 	if neon then
 		p.Material = Enum.Material.Neon
 	else
-		p.Material = Enum.Material.Plastic
+		p.Material = Enum.Material.SmoothPlastic
 		for _, f in STUDS do
-			(p :: any)[f] = Enum.SurfaceType.Studs
+			(p :: any)[f] = Enum.SurfaceType.Smooth
 		end
 	end
 	p.Parent = parent

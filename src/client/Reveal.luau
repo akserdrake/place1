@@ -262,10 +262,32 @@ end
 ----------------------------------------------------------------------
 -- Revelación grande (Épica en adelante): bloquea y va en cola
 ----------------------------------------------------------------------
-local function big(id: string, shiny: boolean)
+local function oddsText(odds: number?): string
+	if not odds then
+		return ""
+	end
+	if odds >= 0.5 then
+		return string.format("Probabilidad: %d %%", math.floor(odds * 100 + 0.5))
+	end
+	return "Probabilidad: 1 entre " .. Config.formatNumber(math.max(1, math.floor(1 / odds + 0.5)))
+end
+
+-- Nivel de espectáculo: la rareza, subida si la tirada era muy improbable o brillante
+local function levelOf(id: string, shiny: boolean, odds: number?): number
+	local order = rarityOf(id).order
+	local o = odds or 1
+	local oddsTier = if o < 1 / 10000 then 6 elseif o < 1 / 1000 then 5 elseif o < 1 / 150 then 4 elseif o < 1 / 25 then 3 else 1
+	local lvl = math.max(order, oddsTier)
+	if shiny then
+		lvl += 1
+	end
+	return math.clamp(lvl, 1, 6)
+end
+
+local function big(id: string, shiny: boolean, odds: number?)
 	local rarity = rarityOf(id)
 	local data = Config.Creatures[id]
-	local order = rarity.order
+	local order = levelOf(id, shiny, odds)
 	local isSecret = order >= 6
 	local isMythic = order >= 5
 
@@ -351,6 +373,21 @@ local function big(id: string, shiny: boolean)
 	}, layer)
 	new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, incomeLabel)
 
+	if odds then
+		local oddsLabel = new("TextLabel", {
+			Size = UDim2.fromOffset(500, 30),
+			Position = UDim2.fromScale(0.5, 0.83),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundTransparency = 1,
+			Text = oddsText(odds),
+			TextColor3 = rarity.color:Lerp(Color3.new(1, 1, 1), 0.4),
+			TextScaled = true,
+			Font = FONT,
+		}, layer)
+		new("UIStroke", { Color = Color3.new(0, 0, 0), Thickness = 2 }, oddsLabel)
+		bounceText(oddsLabel)
+	end
+
 	sound(if isMythic then 0.8 else 1, 0.8)
 	fovPunch(if isMythic then 55 else 62, if isMythic then 3 else 1.6)
 	if order >= 4 then
@@ -369,13 +406,13 @@ local function big(id: string, shiny: boolean)
 				s ..= glyphs:sub(k, k)
 			end
 			nameLabel.Text = s
-			title.Text = if math.random() < 0.5 then "¿¿SECRETA??" else "¡¡?????!!"
+			title.Text = if math.random() < 0.5 then "¿¿¿ ??? ???" else "¡¡?????!!"
 			title.TextColor3 = Color3.fromHSV(math.random(), 0.8, 1)
 			layer.Position = UDim2.fromOffset(math.random(-8, 8), math.random(-8, 8))
 			task.wait(0.05)
 		end
 		layer.Position = UDim2.fromOffset(0, 0)
-		title.Text = "¡SECRETA!"
+		title.Text = "¡" .. string.upper(rarity.name) .. "!"
 		for i = 1, #data.name do
 			nameLabel.Text = data.name:sub(1, i)
 			sound(1 + i * 0.05, 0.3)
@@ -443,9 +480,10 @@ end
 
 -- Huevo que tiembla y se agrieta; el color de las grietas anticipa la rareza.
 -- onDone se llama cuando termina la animación del huevo.
-function Reveal.egg(id: string, shiny: boolean, world: number?)
+function Reveal.egg(id: string, shiny: boolean, world: number?, odds: number?)
 	table.insert(queue, function()
 		local rarity = rarityOf(id)
+		local level = levelOf(id, shiny, odds)
 		local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 10 }, gui)
 		local dim = new("Frame", {
 			Size = UDim2.fromScale(1, 1),
@@ -474,7 +512,7 @@ function Reveal.egg(id: string, shiny: boolean, world: number?)
 		local h = egg:GetAttribute("Height") :: number
 		cam.CFrame = CFrame.lookAt(Vector3.new(0, h * 0.55, -h * 2.4), Vector3.new(0, h * 0.5, 0))
 
-		local duration = 2.4 + rarity.order * 0.25
+		local duration = 2.2 + level * 0.35
 		local t0 = os.clock()
 		local nextCrack = 1
 		while os.clock() - t0 < duration do
@@ -485,6 +523,9 @@ function Reveal.egg(id: string, shiny: boolean, world: number?)
 			if k > nextCrack / 7 then
 				sound(0.8 + nextCrack * 0.1, 0.4)
 				nextCrack += 1
+				if level >= 4 then
+					shake(0.2 + level * 0.1, 0.25)
+				end
 			end
 			task.wait()
 		end
@@ -500,10 +541,10 @@ function Reveal.egg(id: string, shiny: boolean, world: number?)
 		tween(dim, 0.3, { BackgroundTransparency = 1 })
 		task.wait(0.35)
 		layer:Destroy()
-		if rarity.order <= 2 then
+		if level <= 2 then
 			popup(id, shiny, "egg")
 		else
-			big(id, shiny)
+			big(id, shiny, odds)
 		end
 	end)
 	pump()

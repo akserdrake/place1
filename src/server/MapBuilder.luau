@@ -35,9 +35,9 @@ local function block(parent: Instance, name: string, size: Vector3, cf: CFrame, 
 	if o.neon then
 		p.Material = Enum.Material.Neon
 	else
-		p.Material = Enum.Material.Plastic
+		p.Material = Enum.Material.SmoothPlastic
 		for _, f in STUDS do
-			(p :: any)[f] = Enum.SurfaceType.Studs
+			(p :: any)[f] = Enum.SurfaceType.Smooth
 		end
 	end
 	if o.shape then
@@ -142,7 +142,7 @@ local function buildGround()
 	local wallH = 22
 	local function wall(size: Vector3, cf: CFrame)
 		local w = block(map, "Wall", size, cf, P.stoneDark)
-		w.Material = Enum.Material.Plastic
+		w.Material = Enum.Material.SmoothPlastic
 		block(map, "WallTrim", Vector3.new(size.X + 1, 2, size.Z + 1), cf * CFrame.new(0, size.Y / 2 + 1, 0), P.stoneLight)
 	end
 	wall(Vector3.new(4, wallH, LENGTH + 16), CFrame.new(-OUTER_X - 2, wallH / 2, 0))
@@ -467,9 +467,9 @@ function MapBuilder.build(): { plots: { Model }, portal: Model, library: Model }
 	if not Lighting:FindFirstChild("MagicBloom") then
 		local b = Instance.new("BloomEffect")
 		b.Name = "MagicBloom"
-		b.Intensity = 0.6
+		b.Intensity = 0.35
 		b.Size = 28
-		b.Threshold = 1.6
+		b.Threshold = 2.2
 		b.Parent = Lighting
 	end
 

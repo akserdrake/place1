@@ -68,16 +68,32 @@ local function onConjure(player: Player)
 		data.bestWorld = depth
 	end
 	s.nextRollAt = now + Config.ConjureCooldown + (depth - 1) * 0.45
-	DataService.push(player)
-	if onEggAdded then
-		onEggAdded(player)
-	end
 	-- probabilidades de cada portal para mostrarlas en el viaje
 	local chances = {}
 	for i = 2, #Config.Worlds do
 		chances[i] = Config.passChance(i, data.mana, luck)
 	end
-	return { ok = true, depth = depth, record = record, chances = chances }
+	-- probabilidad total de este resultado: llegar a ese mundo, quedarse ahí y que salga esa criatura
+	local odds = 1
+	for i = 2, depth do
+		odds *= chances[i]
+	end
+	if depth < #Config.Worlds then
+		odds *= 1 - chances[depth + 1]
+	end
+	local weights = if luck > 1 then Luck.boostCreatureWeights(Config.Worlds[depth].spawns, luck) else Config.Worlds[depth].spawns
+	local total = 0
+	for _, w in weights do
+		total += w
+	end
+	odds *= (weights[id] or 0) / math.max(total, 1e-9)
+	egg.odds = odds
+	DataService.push(player)
+	if onEggAdded then
+		onEggAdded(player)
+	end
+	local rarity = Config.Creatures[id].rarity
+	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds }
 end
 
 function PortalService.setEggCallback(fn: (Player) -> ())

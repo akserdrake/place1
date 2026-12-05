@@ -111,8 +111,8 @@ function SanctuaryService.refreshDisplay(player: Player)
 		ped.Anchored = true
 		ped.Size = Vector3.new(7, 2, 7)
 		ped.CFrame = base * CFrame.new(0, 1, 0)
-		ped.Material = Enum.Material.Plastic
-		ped.TopSurface = Enum.SurfaceType.Studs
+		ped.Material = Enum.Material.SmoothPlastic
+		ped.TopSurface = Enum.SurfaceType.Smooth
 		ped.Color = if c then Config.Rarities[Config.Creatures[c.id].rarity].color else Color3.fromHex("a8a4c8")
 		ped.Parent = display
 		local rim = Instance.new("Part")
@@ -122,7 +122,7 @@ function SanctuaryService.refreshDisplay(player: Player)
 		rim.Size = Vector3.new(7.6, 0.6, 7.6)
 		rim.CFrame = base * CFrame.new(0, 0.3, 0)
 		rim.Color = Color3.fromHex("6e6a94")
-		rim.Material = Enum.Material.Plastic
+		rim.Material = Enum.Material.SmoothPlastic
 		rim.Parent = display
 		if c then
 			local model = CreatureModel.build(c.id, c.shiny, 0.8)
@@ -215,7 +215,7 @@ local function onHatch(player: Player, uid: any)
 	DataService.push(player)
 	SanctuaryService.refreshEggs(player)
 	SanctuaryService.refreshDisplay(player)
-	return { ok = true, id = egg.id, shiny = egg.shiny, world = egg.world, new = isNew, stored = stored }
+	return { ok = true, id = egg.id, shiny = egg.shiny, world = egg.world, new = isNew, stored = stored, odds = (egg :: any).odds }
 end
 
 local function onBuy(player: Player, key: any)

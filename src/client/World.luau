@@ -186,7 +186,7 @@ local function hatch(inc: Model)
 	hatching = true
 	local res = Remotes.func("Hatch"):InvokeServer(uid)
 	if res and res.ok then
-		Reveal.egg(res.id, res.shiny, res.world)
+		Reveal.egg(res.id, res.shiny, res.world, res.odds)
 		if res.stored == false and onToast then
 			onToast("Inventario lleno: vendida automáticamente")
 		end

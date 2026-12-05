@@ -11,7 +11,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 
 export type OwnedCreature = { uid: number, id: string, shiny: boolean }
 -- La criatura del huevo ya está decidida, pero el cliente no la ve hasta que eclosiona
-export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean }
+export type Egg = { uid: number, world: number, readyAt: number, id: string, shiny: boolean, odds: number? }
 
 export type Data = {
 	coins: number,
