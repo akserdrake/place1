@@ -295,7 +295,7 @@ local function buildPassage()
 		for _, sx in { -1, 1 } do
 			block(map, "ArchLeg", Vector3.new(3, 4, 3), CFrame.new(sx * (w - 2), GY + 31, z), P.stoneDark)
 			for j = 1, 3 do
-				block(map, "ArchStep", Vector3.new(7, 2.6, 3), CFrame.new(sx * (w - 3 - j * 5.4), GY + 32 + j * 2, z), if j % 2 == 0 then P.stone else P.stoneDark, { noCollide = true })
+				block(map, "ArchStep", Vector3.new(8, 4, 3), CFrame.new(sx * (w - 3 - j * 5.4), GY + 32 + j * 2, z), if j % 2 == 0 then P.stone else P.stoneDark, { noCollide = true })
 			end
 		end
 		block(map, "ArchKey", Vector3.new(8, 3, 3.4), CFrame.new(0, GY + 39, z), P.gold, { noCollide = true })
