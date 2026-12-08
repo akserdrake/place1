@@ -22,6 +22,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local EggModel = require(ReplicatedStorage.Shared.EggModel)
 local WandModel = require(ReplicatedStorage.Shared.WandModel)
+local CastAnim = require(script.Parent.CastAnim)
 local State = require(script.Parent.State)
 local PW = require(script.Parent.PortalWorlds)
 local Fx = require(script.Parent.Fx)
@@ -130,13 +131,6 @@ local function tierOf(result: { [string]: any }): number
 		tier += 1
 	end
 	return math.clamp(tier, 1, 7)
-end
-
-local function oddsText(odds: number): string
-	if odds >= 0.5 then
-		return string.format("Probabilidad: %d %%", math.floor(odds * 100 + 0.5))
-	end
-	return "Probabilidad: 1 entre " .. Config.formatNumber(math.max(1, math.floor(1 / odds + 0.5)))
 end
 
 local function lightning(parent: Instance, from: Vector3, to: Vector3, color: Color3)
@@ -461,6 +455,32 @@ local function makeMotes(parent: Instance): (BasePart, ParticleEmitter)
 	return holder, em
 end
 
+local castWand = 1 -- varita con la que se está lanzando
+
+-- el proyectil de la varita sigue a una pieza (mirando hacia donde va) hasta que desaparece
+local function followWith(host: BasePart, parent: Instance, wandIndex: number, scale: number)
+	local proj = WandModel.projectile(wandIndex)
+	proj:ScaleTo(scale)
+	proj.Parent = parent
+	local last = host.Position
+	local dir = Vector3.new(0, 0, -1)
+	local t0 = os.clock()
+	local conn: RBXScriptConnection
+	conn = RunService.RenderStepped:Connect(function()
+		if not host.Parent or not proj.Parent then
+			conn:Disconnect()
+			proj:Destroy()
+			return
+		end
+		local d = host.Position - last
+		if d.Magnitude > 0.02 and d.Magnitude < 60 then
+			dir = dir:Lerp(d.Unit, 0.5)
+		end
+		last = host.Position
+		WandModel.pose(proj, CFrame.lookAt(host.Position, host.Position + dir), os.clock() - t0)
+	end)
+end
+
 ----------------------------------------------------------------------
 -- 1-2. Entrada y vuelo por los mundos
 ----------------------------------------------------------------------
@@ -580,6 +600,8 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 
 	setWorldLook(1, true)
 	local orb, orbEm = makeOrb(temp, Config.Worlds[1].color)
+	orb.Transparency = 1
+	followWith(orb, temp, castWand, 1.6)
 	local motes, motesEm = makeMotes(temp)
 	camBase = CFrame.lookAt(Vector3.new(0, flyY + 6, startZ + 26), Vector3.new(0, flyY, startZ - 30))
 	camera.FieldOfView = 85
@@ -739,12 +761,7 @@ local function summon(fl: Flight, result: { [string]: any })
 	local ground = spot + Vector3.new(0, 0.15, 0)
 	skip = false
 	vignette.Visible = true
-	if result.odds then
-		oddsLabel.Text = oddsText(result.odds)
-		oddsLabel.TextColor3 = Color3.fromHex("ffe14a")
-		oddsLabel.Visible = true
-		pop(oddsLabel, 0.3)
-	end
+	oddsLabel.Visible = false
 
 	-- Cámara en órbita alrededor del círculo
 	local orbit = { a = math.rad(70), r = 30, h = 12, speed = 0.25, look = 3, rGoal = 30, hGoal = 12 }
@@ -789,6 +806,8 @@ local function summon(fl: Flight, result: { [string]: any })
 	swait(0.6)
 
 	local _, stopDrone = Sounds.loop("drone", 0.35)
+	-- hasta que la probabilidad termine de subir no se enseña nada de la rareza
+	local preTier = 3
 	-- B) Círculo mágico de LUZ: anillos curvos que se encienden y giran, estrella que se dibuja
 	local circle = new("Folder", { Name = "Circle" }, temp)
 	local gcf = CFrame.new(ground + Vector3.new(0, 0.25, 0))
@@ -872,11 +891,11 @@ local function summon(fl: Flight, result: { [string]: any })
 
 	-- C) Pilares de luz y la energía se concentra; el círculo cambia al color de la RAREZA
 	local core = part(temp, Vector3.one * 0.5, CFrame.new(ground + Vector3.new(0, 6, 0)), WHITE, Enum.Material.Neon, Enum.PartType.Ball)
-	local coreLight = new("PointLight", { Color = rc, Range = 30, Brightness = 2 }, core)
+	local coreLight = new("PointLight", { Color = wc, Range = 30, Brightness = 2 }, core)
 	local coreAtt = new("Attachment", {}, core)
 	local pillars: { BasePart } = {}
 	local beams: { Beam } = {}
-	local pillarH = 8 + tier * 2
+	local pillarH = 8 + preTier * 2
 	for k, pt in runePts do
 		local base = ground + pt
 		local pil = part(temp, Vector3.new(0.1, 1.2, 1.2), CFrame.new(base) * CFrame.Angles(0, 0, math.rad(90)), wc:Lerp(WHITE, 0.4), Enum.Material.Neon, Enum.PartType.Cylinder)
@@ -894,7 +913,7 @@ local function summon(fl: Flight, result: { [string]: any })
 			Width1 = 0.3,
 			LightEmission = 1,
 			FaceCamera = true,
-			Color = ColorSequence.new(wc, rc),
+			Color = ColorSequence.new(wc, wc),
 			Transparency = NumberSequence.new(1),
 			Texture = "rbxasset://textures/particles/sparkles_main.dds",
 			TextureSpeed = 2,
@@ -907,7 +926,7 @@ local function summon(fl: Flight, result: { [string]: any })
 	gather.Transparency = 1
 	local gatherEm = new("ParticleEmitter", {
 		Texture = "rbxasset://textures/particles/sparkles_main.dds",
-		Rate = 60 + tier * 25,
+		Rate = 60 + preTier * 25,
 		Lifetime = NumberRange.new(0.8, 1),
 		Speed = NumberRange.new(16, 22),
 		Shape = Enum.ParticleEmitterShape.Sphere,
@@ -915,7 +934,7 @@ local function summon(fl: Flight, result: { [string]: any })
 		ShapeStyle = Enum.ParticleEmitterShapeStyle.Surface,
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1) }),
 		LightEmission = 1,
-		Color = ColorSequence.new(wc, rc),
+		Color = ColorSequence.new(wc, wc),
 	}, gather)
 	swait(0.45)
 	for _, bm in beams do
@@ -924,40 +943,40 @@ local function summon(fl: Flight, result: { [string]: any })
 	-- el color del círculo pasa al de la rareza: primera pista de lo que viene
 	for k, rg in rings do
 		task.delay(k * 0.1, function()
-			Fx.setRingColor(rg.a, rc:Lerp(WHITE, 0.15 + (k % 2) * 0.3))
+			Fx.setRingColor(rg.a, wc:Lerp(WHITE, 0.15 + (k % 2) * 0.3))
 		end)
 	end
 	for _, ln in starLines do
-		ln.beam.Color = ColorSequence.new(rc)
+		ln.beam.Color = ColorSequence.new(wc)
 	end
 	for _, b in runeBalls do
-		tween(b, 0.9, { Color = rc:Lerp(WHITE, 0.4) })
+		tween(b, 0.9, { Color = wc:Lerp(WHITE, 0.4) })
 	end
 	for _, pil in pillars do
-		tween(pil, 0.9, { Color = rc:Lerp(WHITE, 0.4) })
+		tween(pil, 0.9, { Color = wc:Lerp(WHITE, 0.4) })
 	end
 	spin.speed = 3
 	orbit.speed, orbit.rGoal, orbit.hGoal = 0.6, 24, 9
 	local corePulse = RunService.RenderStepped:Connect(function()
 		local k = 1 + math.sin(os.clock() * 14) * 0.12
-		core.Size = core.Size:Lerp(Vector3.one * (2 + tier * 0.35) * k, 0.08)
+		core.Size = core.Size:Lerp(Vector3.one * (2 + preTier * 0.35) * k, 0.08)
 	end)
 	coreLight.Brightness = 4
 	-- Míticas y más: oscuridad y relámpagos sobre el núcleo
-	if tier >= 5 then
+	if preTier >= 5 then
 		tween(tintCC(), 0.5, { Brightness = -0.3, Saturation = -0.4 })
-		for k = 1, (if tier >= 6 then 6 else 4) do
+		for k = 1, (if preTier >= 6 then 6 else 4) do
 			if skip then
 				break
 			end
-			Fx.lightning(temp, ground + Vector3.new(math.random(-30, 30), 40, math.random(-30, 30)), core.Position, rc, 1)
+			Fx.lightning(temp, ground + Vector3.new(math.random(-30, 30), 40, math.random(-30, 30)), core.Position, wc, 1)
 			sound(0.5 + k * 0.06, 0.7)
 			shakeAmp = 0.8
-			doFlash(0.15, rc)
+			doFlash(0.15, wc)
 			task.wait(0.3)
 		end
 	else
-		for k = 1, 4 + tier do
+		for k = 1, 4 + preTier do
 			if skip then
 				break
 			end
@@ -972,17 +991,17 @@ local function summon(fl: Flight, result: { [string]: any })
 	Sounds.play("boom", 0.9)
 	Sounds.play("whoosh", 0.7, 1.3)
 	-- D) Rayo del cielo sobre el núcleo
-	local beamCol = part(temp, Vector3.new(400, 0.5, 0.5), CFrame.new(ground + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.rad(90)), rc:Lerp(WHITE, 0.6), Enum.Material.Neon, Enum.PartType.Cylinder)
+	local beamCol = part(temp, Vector3.new(400, 0.5, 0.5), CFrame.new(ground + Vector3.new(0, 200, 0)) * CFrame.Angles(0, 0, math.rad(90)), wc:Lerp(WHITE, 0.6), Enum.Material.Neon, Enum.PartType.Cylinder)
 	beamCol.Transparency = 0.1
-	tween(beamCol, 0.25, { Size = Vector3.new(400, 9 + tier, 9 + tier) }, Enum.EasingStyle.Quart)
+	tween(beamCol, 0.25, { Size = Vector3.new(400, 9 + preTier, 9 + preTier) }, Enum.EasingStyle.Quart)
 	tween(tintCC(), 0.3, { Brightness = 0, Saturation = 0.25 })
 	doFlash(0.6)
 	sound(0.3, 1)
 	sound(1.6, 0.6)
 	shakeAmp = 1.6
-	local blast = part(temp, Vector3.one * 2, CFrame.new(core.Position), rc, Enum.Material.Neon, Enum.PartType.Ball)
+	local blast = part(temp, Vector3.one * 2, CFrame.new(core.Position), wc, Enum.Material.Neon, Enum.PartType.Ball)
 	blast.Transparency = 0.2
-	tween(blast, 0.8, { Size = Vector3.one * (50 + tier * 10), Transparency = 1 }, Enum.EasingStyle.Quart)
+	tween(blast, 0.8, { Size = Vector3.one * (50 + preTier * 10), Transparency = 1 }, Enum.EasingStyle.Quart)
 	corePulse:Disconnect()
 	gatherEm.Enabled = false
 	for _, bm in beams do
@@ -997,7 +1016,7 @@ local function summon(fl: Flight, result: { [string]: any })
 		local v = new("NumberValue", { Value = rg.r })
 		v.Changed:Connect(function(x)
 			Fx.setRingRadius(rg.a, x)
-			Fx.setRingColor(rg.a, rc, math.clamp((x - rg.r) / 20, 0, 1))
+			Fx.setRingColor(rg.a, wc, math.clamp((x - rg.r) / 20, 0, 1))
 		end)
 		tween(v, 1.2, { Value = rg.r + 20 }, Enum.EasingStyle.Quart)
 	end
@@ -1012,13 +1031,20 @@ local function summon(fl: Flight, result: { [string]: any })
 	-- E) El huevo surge de la nada: luz blanca que crece, gira y toma su color
 	local egg = EggModel.build(depth, 1.6)
 	local originals: { [BasePart]: { Color3 | Enum.Material } } = {}
+	local lights: { PointLight } = {}
 	for _, p in egg:GetDescendants() do
 		if p:IsA("BasePart") then
 			originals[p] = { p.Color, p.Material } :: any
-			p.Color = WHITE
-			p.Material = Enum.Material.Neon
+			p.Color = Color3.fromRGB(8, 7, 12)
+			p.Material = Enum.Material.SmoothPlastic
+		elseif p:IsA("PointLight") then
+			p.Enabled = false
+			table.insert(lights, p)
 		end
 	end
+	-- contorno de luz para que la silueta negra se vea bien
+	local rim = new("Highlight", { FillTransparency = 1, OutlineColor = WHITE, OutlineTransparency = 0.25, DepthMode = Enum.HighlightDepthMode.Occluded }, egg)
+	local wobble = 0
 	local h = egg:GetAttribute("Height") :: number
 	local center = ground + Vector3.new(0, 2.5 + h * 0.5, 0)
 	egg:ScaleTo(0.05)
@@ -1035,31 +1061,18 @@ local function summon(fl: Flight, result: { [string]: any })
 		Drag = 3,
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.4), NumberSequenceKeypoint.new(1, 0) }),
 		LightEmission = 1,
-		Color = ColorSequence.new(rc, WHITE),
+		Color = ColorSequence.new(wc, WHITE),
 	}, gather)
-	burst:Emit(50 + tier * 20)
+	burst:Emit(50 + preTier * 20)
 	local riseStart = os.clock()
 	local eggConn = RunService.RenderStepped:Connect(function()
 		local t = os.clock() - riseStart
 		local sc = math.max(0.05, scaleV.Value)
 		egg:ScaleTo(sc)
-		local spinRate = 1.2 + 14 * math.exp(-t * 2.2) + tier * 0.2
-		local wob = if tier >= 4 then math.sin(os.clock() * 18) * math.rad(math.min(8, t * 5)) else 0
+		local spinRate = 1.2 + 14 * math.exp(-t * 2.2) + preTier * 0.2
+		wobble *= 0.9
+		local wob = math.sin(os.clock() * 30) * wobble
 		egg:PivotTo(CFrame.new(ground + Vector3.new(0, 2.5 + math.sin(os.clock() * 2) * 0.5, 0)) * CFrame.Angles(0, os.clock() * spinRate, wob))
-	end)
-	task.delay(0.6, function()
-		for p, o in originals do
-			if p.Parent then
-				tween(p, 0.7, { Color = o[1] :: Color3 })
-			end
-		end
-		task.delay(0.7, function()
-			for p, o in originals do
-				if p.Parent then
-					p.Material = o[2] :: Enum.Material
-				end
-			end
-		end)
 	end)
 	tween(beamCol, 1.2, { Size = Vector3.new(400, 0.2, 0.2), Transparency = 1 })
 	orbit.speed, orbit.rGoal, orbit.hGoal, orbit.look = 0.18, 15 + h, 4 + h * 0.4, 2.5 + h * 0.5
@@ -1068,9 +1081,90 @@ local function summon(fl: Flight, result: { [string]: any })
 		tween(camera, 1, { FieldOfView = 68 })
 	end)
 
-	Sounds.play("chime", 0.8)
-	-- F) Variantes: el huevo CRECE (tamaño) y se TIÑE (mutación), con golpes de cámara
-	swait(1.45)
+	-- F) LA PROBABILIDAD SUBE A SALTOS: pausas desiguales y no se sabe si va a seguir
+	swait(1.1)
+	skip = false
+	do
+		local final = math.max(2, math.floor(1 / math.max(result.odds or 0.5, 1e-12) + 0.5))
+		local step = math.max(1.8, final ^ (1 / 8))
+		local v = 1
+		local seq = {}
+		while v < final do
+			v = math.min(final, math.max(v + 1, math.floor(v * step * (0.75 + math.random() * 0.6) + 0.5)))
+			-- si queda muy poco para el final, el salto llega directamente
+			if v < final and final / v < 1.25 then
+				v = final
+			end
+			table.insert(seq, v)
+		end
+		local function colorFor(n: number): Color3
+			if n < 10 then
+				return WHITE
+			elseif n < 50 then
+				return Color3.fromHex("8cff6a")
+			elseif n < 250 then
+				return Color3.fromHex("5fd8ff")
+			elseif n < 1500 then
+				return Color3.fromHex("d08aff")
+			elseif n < 20000 then
+				return Color3.fromHex("ffd23a")
+			end
+			return Color3.fromHex("ff5a6e")
+		end
+		oddsLabel.Text = "1 entre 1"
+		oddsLabel.TextColor3 = WHITE
+		oddsLabel.Visible = true
+		pop(oddsLabel, 0.2)
+		task.wait(0.45)
+		for k, n in seq do
+			if skip then
+				break
+			end
+			oddsLabel.Text = "1 entre " .. Config.formatNumber(n)
+			oddsLabel.TextColor3 = colorFor(n)
+			pop(oddsLabel, 1.45 + k * 0.05)
+			Sounds.play("tick", 0.8, 0.8 + k * 0.11)
+			Sounds.play("swish", 0.25, 1 + k * 0.09)
+			wobble = math.rad(7 + k * 1.6)
+			shakeAmp = 0.25 + k * 0.09
+			Fx.groundWave(temp, ground + Vector3.new(0, 0.3, 0), colorFor(n), 10 + k * 2, 0.45)
+			tween(rim, 0.15, { OutlineColor = colorFor(n) })
+			tween(camera, 0.1, { FieldOfView = 68 - math.min(k * 1.6, 12) })
+			local pause = 0.38 + math.random() * 0.28
+			if math.random() < 0.25 then
+				pause += 0.55 -- parece que se ha parado
+			end
+			task.wait(pause)
+		end
+		oddsLabel.Text = "1 entre " .. Config.formatNumber(final)
+		oddsLabel.TextColor3 = colorFor(final)
+		-- el huevo vibra como si fuera a saltar otra vez... y se queda ahí
+		if not skip then
+			wobble = math.rad(5)
+			task.wait(0.95)
+		end
+		skip = false
+		-- REVELACIÓN: aparecen los colores de golpe
+		doFlash(0.55, colorFor(final))
+		Sounds.play("chime", 0.85)
+		Sounds.play("boom", 0.6, 1.25)
+		pop(oddsLabel, 1.9)
+		rim:Destroy()
+		for p, o in originals do
+			if p.Parent then
+				p.Color = o[1] :: Color3
+				p.Material = o[2] :: Enum.Material
+			end
+		end
+		for _, l in lights do
+			l.Enabled = true
+		end
+		Fx.shockwave(temp, center, rc, 34, 0.7)
+		Fx.burst(temp, center, { rc, WHITE }, 50 + tier * 20, 38)
+		shakeAmp = 1.3
+		tween(camera, 0.6, { FieldOfView = 68 }, Enum.EasingStyle.Back)
+	end
+	swait(0.8)
 	skip = false
 	local sizeV = Config.size(result.size)
 	local mutV = Config.mutation(result.mut)
@@ -1212,14 +1306,8 @@ local function summon(fl: Flight, result: { [string]: any })
 	subTitle.TextColor3 = rc:Lerp(WHITE, 0.2)
 	subTitle.Visible = true
 	pop(subTitle, 0.2)
-	chanceLabel.Text = "Va a tu recinto · eclosiona en " .. Config.formatTime(Config.hatchTime(depth, (State.data and State.data.upgrades.warmth) or 0))
+	chanceLabel.Text = "Va a tu mochila · eclosiona en " .. Config.formatTime(Config.hatchTime(depth, (State.data and State.data.upgrades.warmth) or 0))
 	chanceLabel.Visible = true
-	if result.odds then
-		oddsLabel.Text = oddsText(result.odds)
-		oddsLabel.TextColor3 = if tier >= 4 then rc:Lerp(WHITE, 0.3) else Color3.fromRGB(190, 255, 190)
-		oddsLabel.Visible = true
-		pop(oddsLabel, 0.2)
-	end
 	tapLabel.Text = "Toca para continuar"
 	skip = false
 
@@ -1310,26 +1398,11 @@ local function run(result: { [string]: any })
 end
 
 ----------------------------------------------------------------------
--- Lanzar el hechizo: el jugador se planta mirando al portal, la cámara lo centra, saca SU
--- varita (la equipada, de cuadritos), la apunta al portal mientras carga, la levanta por
--- encima de la cabeza y la baja de golpe: la energía sale de la punta y vuela al portal.
--- El brazo se fuerza en Stepped (después de que el Animator escriba las articulaciones) y
--- el script Animate se pausa mientras dura.
+-- Lanzar el hechizo: te plantas mirando al portal, la cámara te encuadra y se reproduce la
+-- animación de CastAnim; del golpe sale el proyectil de TU varita, que vuela por el pasadizo
+-- hasta el portal con la cámara siguiéndolo.
 ----------------------------------------------------------------------
-type Cast = {
-	wand: Model?,
-	tip: BasePart?,
-	charge: ParticleEmitter?,
-	lift: NumberValue,
-	conn: RBXScriptConnection?,
-	animate: Instance?,
-	root: BasePart,
-}
-local cast: Cast? = nil
-
-local function armTo(c: Cast, value: number, t: number, style: Enum.EasingStyle?)
-	tween(c.lift, t, { Value = value }, style or Enum.EasingStyle.Quad)
-end
+local cast: CastAnim.Cast? = nil
 
 local function startCast()
 	local char = player.Character
@@ -1342,154 +1415,66 @@ local function startCast()
 	Fx.freeze(true)
 	local P = (home :: BasePart).Position
 	root.CFrame = CFrame.lookAt(root.Position, Vector3.new(P.X, root.Position.Y, P.Z))
-	-- cámara centrada en el jugador: por encima del hombro, con el portal al fondo
+	-- cámara de lado y detrás: se ve el cuerpo entero lanzando y el portal al fondo
 	camera.CameraType = Enum.CameraType.Scriptable
-	local camGoal = CFrame.lookAt((root.CFrame * CFrame.new(3.6, 2.6, 8.5)).Position, root.Position + Vector3.new(0, 2.2, 0) + root.CFrame.LookVector * 6)
-	tween(camera, 0.5, { CFrame = camGoal }, Enum.EasingStyle.Quart)
-	-- sin animaciones de andar/estar quieto mientras lanza
-	local animate = char:FindFirstChild("Animate")
-	if animate and animate:IsA("LocalScript") then
-		animate.Enabled = false
-	end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, tr in animator:GetPlayingAnimationTracks() do
-			tr:Stop(0.15)
-		end
-	end
-	-- la varita en la mano derecha
-	local hand = (char:FindFirstChild("RightHand") or char:FindFirstChild("Right Arm")) :: BasePart?
+	local camGoal = CFrame.lookAt((root.CFrame * CFrame.new(7.5, 1.8, 9)).Position, (root.CFrame * CFrame.new(-0.5, 1, -7)).Position)
+	tween(camera, 0.55, { CFrame = camGoal, FieldOfView = 68 }, Enum.EasingStyle.Quart)
 	local data = State.data
-	local idx = (data and data.wand) or 1
-	local wcfg = Config.Wands[idx] or Config.Wands[1]
-	local wand = WandModel.build(idx, 0.2)
-	wand.Name = "CastWand"
-	local grip = wand.PrimaryPart :: BasePart
-	local tip = wand:FindFirstChild("Tip") :: BasePart
-	if hand then
-		local isR6 = hand.Name == "Right Arm"
-		-- la varita sigue al brazo y apunta hacia delante y arriba
-		wand:PivotTo(hand.CFrame * CFrame.new(0, if isR6 then -0.9 else -0.25, 0) * CFrame.Angles(math.rad(-115), 0, 0) * CFrame.new(0, -0.6, 0))
-		WandModel.weldAll(wand)
-		local w = Instance.new("WeldConstraint")
-		w.Part0 = hand
-		w.Part1 = grip
-		w.Parent = grip
-	end
-	wand.Parent = char
-	-- aparece con un destello
-	local folder = new("Folder", { Name = "CastFx" }, workspace)
-	Fx.burst(folder, tip.Position, { WHITE, wcfg.color }, 14, 6, 0.5)
-	task.delay(1, function()
-		folder:Destroy()
-	end)
-	local charge = new("ParticleEmitter", {
-		Texture = Fx.SPARK, Rate = 18, Lifetime = NumberRange.new(0.3, 0.6), Speed = NumberRange.new(0.5, 2),
-		SpreadAngle = Vector2.new(180, 180), LightEmission = 0.7, Color = ColorSequence.new(WHITE, wcfg.color),
-		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) }),
-	}, tip)
-	new("PointLight", { Color = wcfg.color, Range = 8, Brightness = 1.2 }, tip)
-	-- brazo derecho: girar el hombro (R15 o R6) cada frame después de las animaciones
-	local joint: any = nil
-	local upper = char:FindFirstChild("RightUpperArm")
-	if upper then
-		joint = upper:FindFirstChild("RightShoulder")
-	elseif char:FindFirstChild("Torso") then
-		joint = (char :: any).Torso:FindFirstChild("Right Shoulder")
-	end
-	local isR6 = upper == nil
-	local lift = new("NumberValue", { Value = 0 })
-	local conn = RunService.Stepped:Connect(function()
-		if joint and joint.Parent then
-			local k = lift.Value
-			joint.Transform = if isR6 then CFrame.Angles(0, 0, math.rad(95) * k) else CFrame.Angles(math.rad(95) * k, 0, math.rad(-8) * k)
-		end
-	end)
-	local c: Cast = { wand = wand, tip = tip, charge = charge, lift = lift, conn = conn, animate = animate, root = root }
-	cast = c
-	-- apunta al portal (brazo recto al frente) mientras carga
-	armTo(c, 0.85, 0.35, Enum.EasingStyle.Back)
+	castWand = (data and data.wand) or 1
+	cast = CastAnim.start(char, castWand, true)
 	Sounds.play("swish", 0.6, 0.9)
 end
 
--- Dispara: brazo arriba (preparación), golpe adelante y la energía vuela de la punta al portal
-local function fireCast(color: Color3)
-	if not cast or not cast.tip then
+local function fireCast()
+	local c = cast
+	if not c then
 		return
 	end
-	local c = cast :: Cast
 	local portal = (workspace :: any).Map:FindFirstChild("Portal")
 	local P = (portal :: Model).PrimaryPart.Position
-	-- preparación: la varita sube por encima de la cabeza y se carga
-	armTo(c, 1.75, 0.28, Enum.EasingStyle.Quad)
-	if c.charge then
-		c.charge.Rate = 70
-	end
-	Sounds.play("energy", 0.5, 1.4)
-	task.wait(0.34)
-	-- golpe adelante
-	armTo(c, 0.8, 0.11, Enum.EasingStyle.Quad)
-	task.wait(0.1)
-	Sounds.play("whoosh", 0.8, 1.2)
-	Fx.shake(0.25)
-	local from = (c.tip :: BasePart).Position
+	c:fire()
+	task.wait(c.strikeAt)
+	Fx.shake(0.3)
+	local from = c.tip.Position
 	local folder = new("Folder", { Name = "CastFx" }, workspace)
-	local orb = Fx.ball(folder, from, 1.3, color:Lerp(WHITE, 0.4), Enum.Material.Neon)
-	local a0 = new("Attachment", { Position = Vector3.new(0, 0.6, 0) }, orb)
-	local a1 = new("Attachment", { Position = Vector3.new(0, -0.6, 0) }, orb)
-	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.35, LightEmission = 0.8, Color = ColorSequence.new(WHITE, color), Transparency = NumberSequence.new(0, 1), FaceCamera = true }, orb)
-	Fx.burst(folder, from, { WHITE, color }, 22, 12, 0.8)
-	if c.charge then
-		c.charge.Rate = 10
-	end
-	-- la cámara sigue a la bola hasta que entra en el portal
+	local orb = Fx.ball(folder, from, 0.4, c.color, Enum.Material.Neon)
+	orb.Transparency = 1
+	new("PointLight", { Color = c.color, Range = 18, Brightness = 2 }, orb)
+	local a0 = new("Attachment", { Position = Vector3.new(0, 0.8, 0) }, orb)
+	local a1 = new("Attachment", { Position = Vector3.new(0, -0.8, 0) }, orb)
+	new("Trail", { Attachment0 = a0, Attachment1 = a1, Lifetime = 0.4, LightEmission = 0.8, Color = ColorSequence.new(WHITE, c.color), Transparency = NumberSequence.new(0.1, 1), FaceCamera = true }, orb)
+	followWith(orb, folder, castWand, 1)
+	Fx.shockwave(folder, from, c.color, 7, 0.35)
 	local cam0 = camera.CFrame
 	local t0 = os.clock()
-	local dur = math.clamp((P - from).Magnitude / 110, 0.7, 1.5)
+	local dur = math.clamp((P - from).Magnitude / 85, 0.9, 1.8)
 	while true do
 		local k = math.min(1, (os.clock() - t0) / dur)
 		local e = k * k * (3 - 2 * k)
 		local pos = from:Lerp(P, e) + Vector3.new(0, math.sin(k * math.pi) * 5, 0)
 		orb.CFrame = CFrame.new(pos)
-		local look = cam0.Position:Lerp(pos - (P - from).Unit * 14 + Vector3.new(0, 4, 0), e * 0.6)
-		camera.CFrame = CFrame.lookAt(look, pos)
+		-- la cámara sale detrás del proyectil y lo persigue
+		local chase = pos - (P - from).Unit * 11 + Vector3.new(3.5, 3, 0)
+		camera.CFrame = CFrame.lookAt(cam0.Position:Lerp(chase, math.clamp(k * 2.2, 0, 1)), pos)
 		if k >= 1 then
 			break
 		end
 		RunService.RenderStepped:Wait()
 	end
-	Fx.shockwave(folder, P, color, 30, 0.5)
-	Fx.shake(0.4)
-	Sounds.play("boom", 0.5, 1.3)
-	armTo(c, 0.3, 0.4)
-	task.wait(0.25)
-	task.delay(0.6, function()
+	orb:Destroy()
+	Fx.shockwave(folder, P, c.color, 34, 0.5)
+	Fx.burst(folder, P, { WHITE, c.color }, 60, 30)
+	Fx.shake(0.5)
+	Sounds.play("boom", 0.6, 1.2)
+	task.wait(0.2)
+	task.delay(0.8, function()
 		folder:Destroy()
 	end)
 end
 
 local function endCast()
 	if cast then
-		local c = cast :: Cast
-		if c.conn then
-			c.conn:Disconnect()
-		end
-		if c.wand then
-			c.wand:Destroy()
-		end
-		local char = player.Character
-		for _, name in { "RightUpperArm", "Torso" } do
-			local p = char and char:FindFirstChild(name)
-			local j = p and (p:FindFirstChild("RightShoulder") or p:FindFirstChild("Right Shoulder"))
-			if j and j:IsA("Motor6D") then
-				j.Transform = CFrame.identity
-			end
-		end
-		if c.animate and c.animate:IsA("LocalScript") then
-			c.animate.Enabled = true
-		end
-		c.lift:Destroy()
+		cast:stop()
 		cast = nil
 	end
 end
@@ -1596,7 +1581,7 @@ local function conjure()
 	local result = Remotes.func("Conjure"):InvokeServer()
 	if result and result.ok then
 		task.spawn(meterResult, result)
-		fireCast(Config.Worlds[1].color)
+		fireCast()
 		run(result)
 		endCast()
 	else

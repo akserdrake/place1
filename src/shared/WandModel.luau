@@ -245,6 +245,157 @@ function WandModel.weldAll(model: Model)
 	end
 end
 
+----------------------------------------------------------------------
+-- El proyectil de cada varita (de cuadritos). Se construye mirando a -Z; las piezas dentro de
+-- "SpinA" y "SpinB" giran solas con WandModel.pose.
+----------------------------------------------------------------------
+local function group(parent: Instance, name: string): Model
+	local m = Instance.new("Model")
+	m.Name = name
+	local c = part(m, Vector3.one * 0.1, CFrame.new(), "ffffff")
+	c.Transparency = 1
+	c.Name = "Center"
+	m.PrimaryPart = c
+	m.Parent = parent
+	return m
+end
+
+-- bola de cubos: tonos de dentro a fuera
+local function voxBall(m: Model, r: number, s: number, tones: { string }, neonInner: boolean?, offset: Vector3?)
+	local n = math.ceil(r)
+	local off = offset or Vector3.zero
+	for x = -n, n do
+		for y = -n, n do
+			for z = -n, n do
+				local d = math.sqrt(x * x + y * y + z * z)
+				if d <= r and d > r - 1.25 then
+					local i = ((x * 3 + y * 5 + z * 7) % #tones) + 1
+					part(m, Vector3.one * s, CFrame.new(off + Vector3.new(x, y, z) * s), tones[i], false)
+				end
+			end
+		end
+	end
+	if neonInner then
+		part(m, Vector3.one * (r * 1.4) * s, CFrame.new(off), tones[1], true)
+	end
+end
+
+-- dibujo plano de píxeles centrado (plano XY)
+local function pixels(m: Model, rows: { string }, pal: { [string]: { any } }, s: number, cf: CFrame)
+	local h = #rows
+	for r, line in rows do
+		for c = 1, #line do
+			local info = pal[string.sub(line, c, c)]
+			if info then
+				part(m, Vector3.new(1, 1, info[2] or 1) * s, cf * CFrame.new((c - (#line + 1) / 2) * s, ((h + 1) / 2 - r) * s, 0), info[1], info[3])
+			end
+		end
+	end
+end
+
+function WandModel.projectile(index: number): Model
+	local m = Instance.new("Model")
+	m.Name = "Projectile"
+	local core = part(m, Vector3.one * 0.2, CFrame.new(), "ffffff")
+	core.Transparency = 1
+	core.Name = "Core"
+	m.PrimaryPart = core
+	local i = math.clamp(index, 1, #D)
+	local a, b = group(m, "SpinA"), group(m, "SpinB")
+	if i == 1 then -- ámbar con hojas
+		voxBall(a, 2, 0.45, { "ffb02e", "ff8f1f", "ffd36a" }, true)
+		for k = 0, 2 do
+			local ang = k / 3 * math.pi * 2
+			local p = CFrame.new(math.cos(ang) * 1.9, math.sin(ang) * 1.9, 0) * CFrame.Angles(0, 0, ang)
+			part(b, Vector3.new(0.9, 0.4, 0.3), p, "4fc93a")
+			part(b, Vector3.new(0.4, 0.4, 0.3), p * CFrame.new(0.55, 0.35, 0), "8ee86a")
+		end
+	elseif i == 2 then -- semilla con espiral de hojas
+		voxBall(a, 1.4, 0.45, { "d8ffb0", "9dff6a" }, true)
+		for k = 0, 11 do
+			local ang = k * 0.85
+			local r = 0.9 + k * 0.1
+			part(b, Vector3.new(0.6, 0.28, 0.6), CFrame.new(math.cos(ang) * r, math.sin(ang) * r, k * 0.26) * CFrame.Angles(0, 0, ang), if k % 2 == 0 then "3fbf3a" else "7dff5a")
+		end
+	elseif i == 3 then -- lanza de cristal con esquirlas
+		for k = -4, 4 do
+			local w = math.max(0.3, 1.8 - math.abs(k) * 0.36)
+			part(a, Vector3.new(w, w, 0.55), CFrame.new(0, 0, k * 0.55) * CFrame.Angles(0, 0, math.rad(45)), if k % 2 == 0 then "9ff0ff" else "3aa0ff", k == 0 or k == -4)
+		end
+		for k = 0, 3 do
+			local ang = k / 4 * math.pi * 2
+			part(b, Vector3.new(0.35, 0.35, 1.2), CFrame.new(math.cos(ang) * 1.7, math.sin(ang) * 1.7, 0.4), "dffbff", true)
+		end
+	elseif i == 4 then -- bola de fuego con cola de llamas
+		voxBall(a, 2.2, 0.45, { "ff6a1f", "ff8a2a", "ffc83c" }, true)
+		for k = 1, 6 do
+			local s = 1.2 - k * 0.15
+			part(b, Vector3.one * s, CFrame.new(math.sin(k * 2.1) * 0.5, math.cos(k * 1.7) * 0.5, 0.9 + k * 0.62) * CFrame.Angles(k, k * 2, 0), if k < 3 then "ffc83c" elseif k < 5 then "ff6a1f" else "7a2a14", k < 5)
+		end
+	elseif i == 5 then -- gota abisal con anillo de espuma
+		voxBall(a, 2.2, 0.45, { "163c8c", "1f4fae", "2fd0c0" }, false)
+		part(a, Vector3.one * 1.1, CFrame.new(), "bfeaff", true)
+		for k = 0, 9 do
+			local ang = k / 10 * math.pi * 2
+			part(b, Vector3.one * (0.3 + (k % 3) * 0.14), CFrame.new(math.cos(ang) * 2, math.sin(ang) * 2, 0), if k % 2 == 0 then "ffffff" else "9ff0e8", k % 2 == 0)
+		end
+	elseif i == 6 then -- estrella celestial
+		pixels(a, {
+			"....g....",
+			"...gYg...",
+			"gggYYYggg",
+			".gYYwYYg.",
+			"..gYYYg..",
+			".gYYgYYg.",
+			".gg...gg.",
+		}, { g = { "ffc83c", 1 }, Y = { "ffe66e", 1.4, true }, w = { "ffffff", 1.8, true } }, 0.42, CFrame.new())
+		for k = 0, 4 do
+			local ang = k / 5 * math.pi * 2
+			part(b, Vector3.one * 0.3, CFrame.new(math.cos(ang) * 2.4, math.sin(ang) * 2.4, 0.3) * CFrame.Angles(0, 0, math.rad(45)), "fffbe0", true)
+		end
+	elseif i == 7 then -- esfera del vacío con dos aros
+		voxBall(a, 2, 0.45, { "140d1f", "2d1a4a", "140d1f" }, false)
+		part(a, Vector3.one * 0.9, CFrame.new(), "d07bff", true)
+		for ring, tilt in { 0.5, -0.9 } do
+			for k = 0, 13 do
+				local ang = k / 14 * math.pi * 2
+				local p = CFrame.Angles(tilt, tilt * 0.6, 0) * CFrame.new(math.cos(ang) * (1.8 + ring * 0.35), 0, math.sin(ang) * (1.8 + ring * 0.35))
+				part(if ring == 1 then b else a, Vector3.one * 0.3, p, if k % 2 == 0 then "7a3cff" else "d07bff", true)
+			end
+		end
+	else -- corazón del origen con alas
+		pixels(a, {
+			".hh.hh.",
+			"hHhhhhh",
+			"hhhhhhh",
+			".hhhhh.",
+			"..hhh..",
+			"...h...",
+		}, { h = { "ff6ad5", 1.6, true }, H = { "ffffff", 1.8, true } }, 0.45, CFrame.new())
+		for _, sx in { -1, 1 } do
+			pixels(a, { "w..", "ww.", "www", ".ww", "..w" }, { w = { "ffffff", 0.6 } }, 0.42, CFrame.new(sx * 2.2, 0.2, 0.3) * CFrame.Angles(0, if sx > 0 then math.pi else 0, 0))
+		end
+		for k = 0, 6 do
+			local ang = k / 7 * math.pi * 2
+			part(b, Vector3.one * 0.32, CFrame.new(math.cos(ang) * 2.7, math.sin(ang) * 2.7, 0), Color3.fromHSV(k / 7, 0.7, 1):ToHex(), true)
+		end
+	end
+	return m
+end
+
+-- Coloca el proyectil mirando en la dirección de cf y hace girar sus piezas (t en segundos)
+function WandModel.pose(model: Model, cf: CFrame, t: number)
+	model:PivotTo(cf)
+	local a = model:FindFirstChild("SpinA") :: Model?
+	local b = model:FindFirstChild("SpinB") :: Model?
+	if a then
+		a:PivotTo(cf * CFrame.Angles(0, math.sin(t * 3) * 0.25, t * 3))
+	end
+	if b then
+		b:PivotTo(cf * CFrame.Angles(0, 0, -t * 7))
+	end
+end
+
 -- Cuántas varitas hay
 function WandModel.count(): number
 	return #D

@@ -26,6 +26,7 @@ function PortalService.rollDepth(mana: number, luck: number): number
 	return depth
 end
 
+
 local function nearPortal(player: Player): boolean
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -37,6 +38,13 @@ end
 local function onCharge(player: Player)
 	local s = DataService.session(player)
 	s.chargeT0 = workspace:GetServerTimeNow()
+	-- los demás jugadores ven la animación a través de estos atributos
+	local data = DataService.get(player)
+	local char = player.Character
+	if char and data and nearPortal(player) then
+		char:SetAttribute("CastWand", data.wand)
+		char:SetAttribute("CastStart", s.chargeT0)
+	end
 	return { t0 = s.chargeT0, period = Config.PowerMeter.period }
 end
 
@@ -126,6 +134,9 @@ local function onConjure(player: Player)
 	odds *= sizeP * mutP
 	egg.odds = odds
 	DataService.push(player)
+	if player.Character then
+		player.Character:SetAttribute("CastFire", workspace:GetServerTimeNow())
+	end
 	if onEggAdded then
 		onEggAdded(player)
 	end
