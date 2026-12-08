@@ -5,6 +5,7 @@
 -- siguiente mundo. Todo liso (sin studs): el estilo Lego queda solo para las criaturas.
 
 local Config = require(game:GetService("ReplicatedStorage").Shared.Config)
+local PortalModel = require(game:GetService("ReplicatedStorage").Shared.PortalModel)
 
 local PortalWorlds = {}
 
@@ -118,6 +119,14 @@ end
 -- z (en el mundo) donde empieza el mundo i; el portal i está justo ahí
 function PortalWorlds.gateZ(i: number): number
 	return PortalWorlds.ORIGIN.Z - (i - 1) * L
+end
+
+-- Cada mundo está en su propio sitio (separados a lo ancho): desde uno no se puede ver el
+-- siguiente. Las coordenadas "virtuales" siguen siendo un camino continuo hacia -Z y a ellas se
+-- les suma este desplazamiento según el mundo en el que estás.
+function PortalWorlds.offset(i: number): Vector3
+	local p = math.clamp(i, 1, #Config.Worlds)
+	return Vector3.new((p - 1) * 1600, 0, (p - 1) * L)
 end
 
 function PortalWorlds.floorY(): number
@@ -411,42 +420,11 @@ export type Gate = { model: Model, ring: { BasePart }, membrane: BasePart, cf: C
 local function buildGate(f: Instance, i: number): Gate
 	local w = Config.Worlds[math.min(i, #Config.Worlds)]
 	local color = w.color
-	local z = PortalWorlds.gateZ(i)
-	local y = PortalWorlds.ORIGIN.Y
 	local R, CY = PortalWorlds.GATE_R, PortalWorlds.GATE_Y
-	local m = Instance.new("Model")
+	local cf = CFrame.new(PortalWorlds.offset(math.max(1, i - 1))) * CFrame.new(0, PortalWorlds.ORIGIN.Y + CY, PortalWorlds.gateZ(i))
+	local portal = PortalModel.build(f, cf, R, color, { floor = CY, opaque = true })
+	local m, ring, membrane = portal.model, portal.ring, portal.membrane
 	m.Name = "Gate" .. i
-	local cf = CFrame.new(0, y + CY, z)
-	local stone = hex("3a3550")
-	-- tarima escalonada
-	for k, d in { { 46, 1.2 }, { 38, 2.4 } } do
-		part(m, Vector3.new(d[1], 1.2, 10), CFrame.new(0, y + d[2] - 0.6, z), if k == 1 then hex("2a2640") else stone)
-	end
-	-- columnas a los lados con farol de luz
-	for _, side in { -1, 1 } do
-		local base = CFrame.new(side * (R + 7), y + 2.4, z)
-		cyl(m, 6, 2, base, hex("2a2640"))
-		cyl(m, 4.4, 26, base * CFrame.new(0, 2, 0), stone, Enum.Material.Slate)
-		cyl(m, 6, 1.6, base * CFrame.new(0, 28, 0), hex("2a2640"))
-		local orb = ball(m, 3, (base * CFrame.new(0, 31.4, 0)).Position, color:Lerp(WHITE, 0.3), Enum.Material.Neon)
-		glow(orb, color, 26, 2)
-	end
-	-- aro: piedra por fuera, neón por dentro
-	local ring = {}
-	local n = 32
-	for k = 1, n do
-		local a = k / n * math.pi * 2
-		part(m, Vector3.new(4.2, 3.6, 3), cf * CFrame.new(math.cos(a) * (R + 2.6), math.sin(a) * (R + 2.6), 0) * CFrame.Angles(0, 0, a), stone, Enum.Material.Slate)
-		local p = part(m, Vector3.new(2.4, 3.2, 3.4), cf * CFrame.new(math.cos(a) * R, math.sin(a) * R, 0) * CFrame.Angles(0, 0, a), color, Enum.Material.Neon)
-		table.insert(ring, p)
-	end
-	-- piedra clave arriba
-	part(m, Vector3.new(6, 6, 4), cf * CFrame.new(0, R + 4.5, 0) * CFrame.Angles(0, 0, math.rad(45)), hex("2a2640"), Enum.Material.Slate)
-	part(m, Vector3.new(2.6, 2.6, 4.4), cf * CFrame.new(0, R + 4.5, 0) * CFrame.Angles(0, 0, math.rad(45)), color, Enum.Material.Neon)
-	local membrane = part(m, Vector3.new(0.4, R * 2, R * 2), cf * CFrame.Angles(0, math.rad(90), 0), color, Enum.Material.Neon, Enum.PartType.Cylinder)
-	membrane.Transparency = 0.45
-	membrane.Name = "Membrane"
-	glow(membrane, color, 40, 2)
 	-- nombre del mundo al que lleva
 	local bb = Instance.new("BillboardGui")
 	bb.Size = UDim2.fromOffset(320, 60)
@@ -467,8 +445,6 @@ local function buildGate(f: Instance, i: number): Gate
 	tl.Parent = bb
 	bb.Adornee = membrane
 	bb.Parent = membrane
-	m.PrimaryPart = membrane
-	m.Parent = f
 	return { model = m, ring = ring, membrane = membrane, cf = cf, color = color }
 end
 
@@ -486,6 +462,7 @@ end
 ----------------------------------------------------------------------
 local folder: Folder? = nil
 local gates: { Gate } = {}
+local visible = false
 
 function PortalWorlds.gate(i: number): Gate?
 	return gates[i]
@@ -505,23 +482,40 @@ function PortalWorlds.build()
 	folder = root
 	for i = 1, #Config.Worlds do
 		local t = THEMES[i]
-		local wf = Instance.new("Folder")
+		local wf = Instance.new("Model")
 		wf.Name = "World" .. i
+		wf.ModelStreamingMode = Enum.ModelStreamingMode.Persistent
 		buildFloor(wf, i, t)
 		local heights = buildWalls(wf, i, t)
-		wf.Parent = root
-		if i == 1 then
-			root.Parent = workspace
-		end
 		task.wait()
 		local df = Instance.new("Folder")
 		df.Name = "Decor"
 		buildDecor(df, i, t, heights)
 		df.Parent = wf
-		gates[i] = buildGate(wf, i)
+		local y = PortalWorlds.ORIGIN.Y
+		-- pared tras el portal de salida y pared de llegada: nada de otros mundos a la vista
+		part(wf, Vector3.new(W + 150, 150, 4), CFrame.new(0, y + 75, PortalWorlds.gateZ(i + 1) - 8), t.wall[1])
+		if i > 1 then
+			part(wf, Vector3.new(W + 150, 150, 4), CFrame.new(0, y + 75, PortalWorlds.gateZ(i) + 40), t.wall[1])
+			part(wf, Vector3.new(W, 2, 40), CFrame.new(0, y - 1, PortalWorlds.gateZ(i) + 20), t.floorA)
+			for _, side in { -1, 1 } do
+				part(wf, Vector3.new(60, 90, 40), CFrame.new(side * (W / 2 + 30), y + 45, PortalWorlds.gateZ(i) + 20), t.wall[2])
+			end
+		end
+		wf:TranslateBy(PortalWorlds.offset(i))
+		wf.Parent = root
+		-- el portal de salida del mundo i-1 (el 1 es la entrada)
+		local gm = Instance.new("Folder")
+		gm.Name = "Gate" .. i
+		gates[i] = buildGate(gm, i)
+		gm.Parent = root
 		task.wait()
 	end
-	buildEnd(root)
+	local endModel = Instance.new("Model")
+	endModel.Name = "End"
+	buildEnd(endModel)
+	endModel:TranslateBy(PortalWorlds.offset(#Config.Worlds))
+	endModel.Parent = root
 	-- plaza de entrada detrás del primer portal (para que al salir nunca se vea el vacío)
 	local t = THEMES[1]
 	local z0 = PortalWorlds.gateZ(1)
@@ -542,6 +536,18 @@ function PortalWorlds.build()
 	end
 	part(ent, Vector3.new(W + 140, 80, 4), CFrame.new(0, y + 40, z0 + 86), t.wall[1])
 	ent.Parent = root
+	-- solo existen a la vista mientras viajas (PortalWorlds.show)
+	if visible then
+		root.Parent = workspace
+	end
+end
+
+-- Enseña u oculta los mundos: desde la base no se ve ninguno
+function PortalWorlds.show(on: boolean)
+	visible = on
+	if folder then
+		folder.Parent = if on then workspace else nil
+	end
 end
 
 return PortalWorlds

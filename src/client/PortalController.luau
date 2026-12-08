@@ -518,8 +518,8 @@ local function gatePulse(temp: Instance, i: number, strong: boolean)
 		r:Destroy()
 		v:Destroy()
 	end)
-	g.membrane.Transparency = 0
-	tween(g.membrane, 0.5, { Transparency = 0.45 })
+	g.membrane.Transparency = 0.15
+	tween(g.membrane, 0.5, { Transparency = 1 })
 end
 
 -- El borde del portal se va encendiendo: si da la vuelta entera (100 %) se abre.
@@ -533,7 +533,6 @@ local function fillGate(i: number, chance: number, passes: boolean): boolean
 	for _, p in g.ring do
 		p.Color = Color3.fromRGB(55, 55, 70)
 	end
-	g.membrane.Transparency = 0.8
 	local target = if passes then 1 else math.clamp(chance * (0.75 + math.random() * 0.2), 0.08, 0.93)
 	local dur = math.clamp(0.25 + (1 - chance) ^ 1.5 * 2.2, 0.25, 2.4)
 	if skip then
@@ -560,7 +559,6 @@ local function fillGate(i: number, chance: number, passes: boolean): boolean
 			end
 		end
 		chanceLabel.Text = string.format("%d %%", math.floor(f * 100 + 0.5))
-		g.membrane.Transparency = 0.8 - f * 0.5
 		if k >= 1 then
 			break
 		end
@@ -628,6 +626,7 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 	end)
 
 	local z = startZ
+	local pocket = 1 -- mundo en el que está el proyectil
 	local v = 60
 	local world = 0
 	local t0 = os.clock()
@@ -656,7 +655,7 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 			v += (target - v) * math.min(1, dt * 2.5)
 			z = math.max(zTarget, z - v * dt)
 			local t = os.clock() - t0
-			local pos = Vector3.new(math.sin(t * 1.7) * 4, flyY + math.sin(t * 2.6) * 1.5, z)
+			local pos = Vector3.new(math.sin(t * 1.7) * 4, flyY + math.sin(t * 2.6) * 1.5, z) + PW.offset(pocket)
 			orb.CFrame = CFrame.new(pos)
 			local want = CFrame.lookAt(pos + Vector3.new(0, 5, 24), pos + Vector3.new(0, 0.5, -40))
 			smooth = smooth:Lerp(want, math.min(1, dt * 6))
@@ -664,8 +663,7 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 			camera.FieldOfView = 70 + math.clamp(v / 230, 0, 1) * 30
 			roll = math.sin(t * 1.3) * 0.05
 			motes.CFrame = CFrame.new(pos + Vector3.new(0, 4, -20))
-			local wi = math.clamp(math.floor((PW.gateZ(1) - z) / PW.LENGTH) + 1, 1, NWORLDS)
-			setWorld(wi)
+			setWorld(pocket)
 			bannerDist.Text = Config.formatNumber(math.max(0, startZ - z)) .. " m"
 		end
 	end
@@ -676,16 +674,23 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 		flyTo(PW.gateZ(gi) + 16, true)
 		local gch = (result.chances and result.chances[gi]) or 0.5
 		local passes = gi <= depth
-		camBase = camBase:Lerp(CFrame.lookAt(orb.Position + Vector3.new(8, 6, 34), PW.gateZ(gi) * Vector3.zAxis + Vector3.new(0, flyY + 6, 0)), 0.6)
+		camBase = camBase:Lerp(CFrame.lookAt(orb.Position + Vector3.new(8, 6, 34), Vector3.new(0, flyY + 6, PW.gateZ(gi)) + PW.offset(pocket)), 0.6)
 		fillGate(gi, gch, passes)
 		if passes then
 			gatePulse(temp, gi, true)
 			lightDot(gi)
-			if not skip then
-				doFlash(0.3, Config.Worlds[gi].color:Lerp(WHITE, 0.5))
-				shakeAmp = 0.6 + gi * 0.08
-			end
+			-- cruza el portal: el destello tapa el salto al otro mundo
+			doFlash(if skip then 0.25 else 0.45, Config.Worlds[gi].color:Lerp(WHITE, 0.6))
+			flash.BackgroundTransparency = 0
+			shakeAmp = 0.6 + gi * 0.08
 			Sounds.play("swish", 0.8, 1 + gi * 0.05)
+			pocket = gi
+			z = PW.gateZ(gi) - 8
+			local arrive = Vector3.new(0, flyY, z) + PW.offset(pocket)
+			orb.CFrame = CFrame.new(arrive)
+			smooth = CFrame.lookAt(arrive + Vector3.new(0, 5, 24), arrive + Vector3.new(0, 0.5, -40))
+			camBase = smooth
+			setWorld(pocket)
 			v = 120
 		else
 			passedAll = false
@@ -710,7 +715,7 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 		chanceLabel.Text = string.format("Se cerró · tenías un %d %% · ¡más MANÁ = más fuerza!", math.floor(ch * 100 + 0.5))
 		gatePulse(temp, depth + 1, false)
 		local from = orbPos
-		local to = Vector3.new(math.random(-8, 8), floorY + 1.6, landZ)
+		local to = Vector3.new(math.random(-8, 8), floorY + 1.6, landZ) + PW.offset(pocket)
 		local dur = 0.75
 		local s0 = os.clock()
 		while true do
@@ -727,7 +732,7 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 		-- ¡Último mundo! La energía llega hasta el final y cae
 		doFlash(0.8, Color3.fromRGB(255, 230, 160))
 		shakeAmp = 1.2
-		local to = Vector3.new(0, floorY + 1.6, landZ)
+		local to = Vector3.new(0, floorY + 1.6, landZ) + PW.offset(pocket)
 		tween(orb, 0.5, { CFrame = CFrame.new(to) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 		task.wait(0.5)
 	end
@@ -1348,10 +1353,11 @@ local function cleanup(oldFov: number)
 	if leftover then
 		leftover:Destroy()
 	end
+	PW.show(false)
 	for i = 1, NWORLDS do
 		local g = PW.gate(i)
 		if g then
-			g.membrane.Transparency = 0.45
+			g.membrane.Transparency = 1
 			for _, p in g.ring do
 				p.Color = g.color
 			end
@@ -1371,6 +1377,7 @@ local function playJourney(result: { [string]: any })
 	while not PW.gate(NWORLDS) and os.clock() - t0 < 5 do
 		task.wait()
 	end
+	PW.show(true)
 	local temp = new("Folder", { Name = "PortalJourney" }, workspace)
 	local data = State.data
 	resetDots(if data then data.bestWorld or 0 else 0)
