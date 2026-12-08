@@ -674,6 +674,9 @@ local function flight(result: { [string]: any }, temp: Folder): Flight
 		flyTo(PW.gateZ(gi) + 16, true)
 		local gch = (result.chances and result.chances[gi]) or 0.5
 		local passes = gi <= depth
+		if passes then
+			PW.reveal(gi) -- se carga el mundo siguiente mientras el portal se llena
+		end
 		camBase = camBase:Lerp(CFrame.lookAt(orb.Position + Vector3.new(8, 6, 34), Vector3.new(0, flyY + 6, PW.gateZ(gi)) + PW.offset(pocket)), 0.6)
 		fillGate(gi, gch, passes)
 		if passes then

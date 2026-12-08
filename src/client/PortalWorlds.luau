@@ -463,6 +463,7 @@ end
 local folder: Folder? = nil
 local gates: { Gate } = {}
 local visible = false
+local pieces: { [string]: Instance } = {}
 
 function PortalWorlds.gate(i: number): Gate?
 	return gates[i]
@@ -536,17 +537,42 @@ function PortalWorlds.build()
 	end
 	part(ent, Vector3.new(W + 140, 80, 4), CFrame.new(0, y + 40, z0 + 86), t.wall[1])
 	ent.Parent = root
-	-- solo existen a la vista mientras viajas (PortalWorlds.show)
-	if visible then
+	-- solo existen a la vista mientras viajas (PortalWorlds.show / reveal)
+	for _, c in root:GetChildren() do
+		pieces[c.Name] = c
+	end
+	PortalWorlds.show(visible)
+end
+
+-- Enseña u oculta los mundos: desde la base no se ve ninguno. Para que no dé un tirón, al
+-- empezar solo se carga el primero; los demás se van cargando con reveal() según avanzas.
+function PortalWorlds.show(on: boolean)
+	visible = on
+	local root = folder
+	if not root or not pieces.Entrance then
+		return
+	end
+	if on then
+		for name, inst in pieces do
+			local first = name == "Entrance" or name == "World1" or name == "Gate1" or name == "Gate2"
+			inst.Parent = if first then root else nil
+		end
 		root.Parent = workspace
+	else
+		root.Parent = nil
 	end
 end
 
--- Enseña u oculta los mundos: desde la base no se ve ninguno
-function PortalWorlds.show(on: boolean)
-	visible = on
-	if folder then
-		folder.Parent = if on then workspace else nil
+function PortalWorlds.reveal(i: number)
+	local root = folder
+	if not root then
+		return
+	end
+	for _, name in { "World" .. i, "Gate" .. (i + 1), if i >= #Config.Worlds then "End" else "" } do
+		local inst = pieces[name]
+		if inst then
+			inst.Parent = root
+		end
 	end
 end
 
