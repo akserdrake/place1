@@ -171,7 +171,7 @@ local function buildGround()
 	local depth = L.southZ - L.passEndZ + 200
 	local midZ = (L.southZ + L.passEndZ) / 2
 	-- terreno exterior (para que desde arriba nunca se vea el vacío)
-	block(map, "Outside", Vector3.new(L.wallX * 2 + 500, 4, depth + 300), CFrame.new(0, -4, midZ), P.grassDark)
+	block(map, "Outside", Vector3.new(2048, 4, math.max(2048, depth + 900)), CFrame.new(0, -4, midZ), P.grassDark)
 	-- EL suelo: una sola pieza lisa, igual dentro y fuera de los recintos
 	block(map, "Ground", Vector3.new(L.wallX * 2, 4, L.southZ - L.castZ), CFrame.new(0, GY - 2, (L.southZ + L.castZ) / 2), P.grass)
 	-- muros
@@ -201,10 +201,14 @@ local function buildCastLine()
 		local gem = block(map, "PostGem", Vector3.new(1.8, 2.8, 1.8), CFrame.new(x, GY + 11, L.castZ) * CFrame.Angles(0, math.rad(45), 0), P.cyan, { neon = true, noCollide = true })
 		light(gem, P.cyan, 14, 1)
 	end
-	local txt = block(map, "CastText", Vector3.new(w - 6, 0.1, 6), CFrame.new(0, GY + 0.06, L.castZ + 5), P.grass, { noCollide = true, transparency = 1, smooth = true })
+	-- en la cara de arriba el texto corre a lo largo del eje Z de la pieza: por eso va girada
+	local txt = block(map, "CastText", Vector3.new(6, 0.1, w - 6), CFrame.new(0, GY + 0.06, L.castZ + 5) * CFrame.Angles(0, math.rad(-90), 0), P.grass, { noCollide = true, transparency = 1, smooth = true })
 	txt.CanQuery = false
 	local sg = new("SurfaceGui", { Face = Enum.NormalId.Top, CanvasSize = Vector2.new(840, 120), LightInfluence = 0 }, txt)
 	textLabel(sg, { Text = "LÍNEA DE LANZAMIENTO", TextColor3 = hex("eafcff") }, 6)
+	-- el nombre del portal flota sobre la línea (sobre el portal, al fondo, no se veía)
+	local anchor = invisible(map, "PortalTitle", Vector3.new(0, GY + 28, L.castZ))
+	floating(anchor, "PORTAL", hex("f3d6ff"), 0, 60, 480)
 end
 
 ----------------------------------------------------------------------
@@ -326,7 +330,6 @@ local function buildPortal(): Model
 	local portal = PortalModel.build(map, CFrame.new(L.portal), L.portalRadius, P.magic, { floor = L.portal.Y - GY, pillars = false })
 	local m = portal.model
 	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- siempre cargado (los efectos lo buscan)
-	floating(portal.membrane, "PORTAL", hex("f3d6ff"), L.portalRadius + 11, 54, 220)
 	return m
 end
 
@@ -634,6 +637,100 @@ local function wheelStand(pos: Vector3)
 end
 
 ----------------------------------------------------------------------
+-- Alrededores: colinas con árboles pegadas a los muros y montañas más lejos, para que al
+-- alejar la cámara no parezca que el mapa está en medio de la nada
+----------------------------------------------------------------------
+local function scenery()
+	local m = Instance.new("Model")
+	m.Name = "Scenery"
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- se ve siempre, también de lejos
+	local rng = Random.new(91)
+
+	local function deco(name: string, size: Vector3, cf: CFrame, color: Color3, shadow: boolean?)
+		local p = block(m, name, size, cf, color, { noCollide = true })
+		p.CanQuery = false
+		p.CanTouch = false
+		p.CastShadow = shadow == true
+		return p
+	end
+
+	local function tree(base: Vector3, s: number)
+		deco("Trunk", Vector3.new(3, 8, 3) * s, CFrame.new(base + Vector3.new(0, 4 * s, 0)), hex("8a5a30"))
+		deco("Leaves", Vector3.new(11, 5, 11) * s, CFrame.new(base + Vector3.new(0, 10 * s, 0)), hex("3fae3c"), true)
+		deco("Leaves", Vector3.new(8, 4, 8) * s, CFrame.new(base + Vector3.new(0, 14 * s, 0)), hex("52c448"))
+		deco("Leaves", Vector3.new(4, 3, 4) * s, CFrame.new(base + Vector3.new(0, 17 * s, 0)), hex("72da58"))
+	end
+
+	-- montaña escalonada: pisos cada vez más pequeños; devuelve la altura de la cima
+	local function mound(x: number, z: number, w: number, d: number, h: number, colors: { Color3 }, trees: number)
+		local n = #colors
+		local y = -2
+		local topW, topD, tx, tz = w, d, x, z
+		for i = 1, n do
+			local k = 1 - (i - 1) / n * 0.78
+			local lh = h / n
+			topW, topD = w * k, d * k
+			tx = x + rng:NextNumber(-1, 1) * w * 0.05 * (i - 1)
+			tz = z + rng:NextNumber(-1, 1) * d * 0.05 * (i - 1)
+			deco("Mound", Vector3.new(topW, lh, topD), CFrame.new(tx, y + lh / 2, tz), colors[i], i == 1)
+			-- árboles en el escalón que queda al aire
+			if trees > 0 and i < n then
+				for _ = 1, trees do
+					local side = if rng:NextNumber() < 0.5 then -1 else 1
+					local ox, oz = rng:NextNumber(-0.42, 0.42) * topW, side * topD * 0.42
+					if rng:NextNumber() < 0.5 then
+						ox, oz = side * topW * 0.42, rng:NextNumber(-0.42, 0.42) * topD
+					end
+					tree(Vector3.new(tx + ox, y + lh, tz + oz), rng:NextNumber(0.7, 1.05))
+				end
+			end
+			y += lh
+		end
+		return y, tx, tz
+	end
+
+	local greens = { hex("55ab3e"), hex("62bd46"), hex("70cd4e"), hex("82da58") }
+	local rock = { hex("7d8ac2"), hex("8894cb"), hex("949fd4"), hex("a2addd"), hex("b2bce6"), hex("c3ccee"), hex("d6ddf6") }
+
+	local x = L.wallX
+	local north, south = L.passEndZ - 8, L.southZ
+
+	-- colinas verdes justo fuera de los muros
+	for _, sx in { -1, 1 } do
+		for z = north - 30, south + 40, 62 do
+			mound(sx * (x + 52 + rng:NextNumber(0, 18)), z + rng:NextNumber(-8, 8), rng:NextNumber(66, 80), rng:NextNumber(60, 78), rng:NextNumber(34, 52), greens, 2)
+		end
+		-- los huecos a los lados del pasadizo
+		for z = L.castZ - 42, north, -56 do
+			mound(sx * 80 + rng:NextNumber(-6, 6), z, 62, 54, rng:NextNumber(30, 50), greens, 2)
+		end
+	end
+	for px = -x - 20, x + 20, 58 do
+		mound(px, south + 52 + rng:NextNumber(0, 14), rng:NextNumber(64, 76), 66, rng:NextNumber(32, 48), greens, 2)
+		mound(px, north - 54 - rng:NextNumber(0, 14), rng:NextNumber(64, 76), 66, rng:NextNumber(44, 64), greens, 2)
+	end
+
+	-- cordillera lejana azulada con cumbres nevadas
+	local midZ = (north + south) / 2
+	local halfX, halfZ = x + 240, (south - north) / 2 + 240
+	local function peak(px: number, pz: number)
+		local w = rng:NextNumber(96, 132)
+		local top, tx, tz = mound(px, pz, w, w * rng:NextNumber(0.85, 1.1), rng:NextNumber(80, 140), rock, 0)
+		deco("Snow", Vector3.new(w * 0.22, 8, w * 0.22), CFrame.new(tx, top + 4, tz), P.white)
+		deco("Snow", Vector3.new(w * 0.11, 7, w * 0.11), CFrame.new(tx, top + 11, tz), P.white)
+	end
+	for pz = midZ - halfZ, midZ + halfZ, 96 do
+		peak(-halfX + rng:NextNumber(-20, 20), pz)
+		peak(halfX + rng:NextNumber(-20, 20), pz)
+	end
+	for px = -halfX + 90, halfX - 90, 96 do
+		peak(px, midZ - halfZ + rng:NextNumber(-20, 20))
+		peak(px, midZ + halfZ + rng:NextNumber(-20, 20))
+	end
+	m.Parent = map
+end
+
+----------------------------------------------------------------------
 -- Cielo y luz
 ----------------------------------------------------------------------
 local function buildSky()
@@ -694,6 +791,7 @@ function MapBuilder.build(): { plots: { Model }, portal: Model }
 	map.Parent = workspace
 
 	buildGround()
+	scenery()
 	buildCastLine()
 	buildPassage()
 	local portal = buildPortal()

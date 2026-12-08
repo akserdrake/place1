@@ -244,7 +244,7 @@ Config.Incubators = { base = 2, max = 8 } -- huevos colocados a la vez en tu rec
 export type Upgrade = { name: string, description: string, icon: string, maxLevel: number, baseCost: number, growth: number }
 
 Config.Upgrades = {
-	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "book", maxLevel = 25, baseCost = 12000, growth = 2.4 },
+	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "book", maxLevel = 25, baseCost = 2500, growth = 2.7 },
 	incubator = { name = "Huevos", description = "+1 huevo a la vez en tu recinto", icon = "egg", maxLevel = 6, baseCost = 40000, growth = 6 },
 	warmth = { name = "Calor", description = "Los huevos eclosionan un 10 % antes", icon = "fire", maxLevel = 8, baseCost = 60000, growth = 4.5 },
 	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "leaf", maxLevel = 5, baseCost = 90000, growth = 6 },

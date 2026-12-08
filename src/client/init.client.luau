@@ -14,6 +14,9 @@ local World = require(script.World)
 local CastAnim = require(script.CastAnim)
 local UI = require(script.UI)
 
+-- la cámara no se aleja tanto como para salirse del recinto de juego
+game:GetService("Players").LocalPlayer.CameraMaxZoomDistance = 70
+
 State.init()
 Sounds.init()
 Reveal.init()
