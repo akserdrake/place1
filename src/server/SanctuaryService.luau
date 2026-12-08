@@ -25,13 +25,6 @@ local lastEggKey: { [Player]: string } = {}
 
 local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 
-local function setOwnerLabel(plot: Model, text: string)
-	local sign = plot:FindFirstChild("Sign")
-	if sign then
-		((sign :: any).OwnerGui.Owner :: TextLabel).Text = text
-	end
-end
-
 function SanctuaryService.plotOf(player: Player): Model?
 	return playerPlot[player]
 end
@@ -41,7 +34,7 @@ local function assignPlot(player: Player)
 		if not owners[plot] then
 			owners[plot] = player
 			playerPlot[player] = plot
-			setOwnerLabel(plot, player.DisplayName)
+			MapBuilder.setOwner(plot, player)
 			player:SetAttribute("PlotIndex", plot:GetAttribute("Index"))
 			task.spawn(function()
 				-- el rincón de lectura con el nivel de este jugador
@@ -85,7 +78,7 @@ local function releasePlot(player: Player)
 		playerPlot[player] = nil
 		MapBuilder.buildNook(plot, 0)
 		MapBuilder.buildSigns(plot, {})
-		setOwnerLabel(plot, "Recinto libre");
+		MapBuilder.setOwner(plot, nil);
 		(plot :: any).Display:ClearAllChildren();
 		(plot :: any).Eggs:ClearAllChildren()
 	end

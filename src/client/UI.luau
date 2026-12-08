@@ -34,7 +34,7 @@ local UI = {}
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local PORTAL_POS = Vector3.new(0, 15, 0)
+local CAST_SPOT = Vector3.new(0, 3, Config.Layout.castZ + 10)
 
 -- Paleta de la interfaz
 local COL = {
@@ -1087,7 +1087,7 @@ local function buildWindows()
 				rebuildUpgrade()
 			end
 		end
-		if not screens[kind].Enabled then
+		if screens[kind] and not screens[kind].Enabled then
 			openScreen(kind)
 		end
 	end)
@@ -1194,7 +1194,7 @@ local function update(dt: number)
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local pos = if root then root.Position else Vector3.zero
-	local nearPortal = (pos - PORTAL_POS).Magnitude < 38
+	local nearPortal = Config.inCastZone(pos)
 	local seat = World.mySeat()
 	local nearBook = seat ~= nil and (pos - seat.Position).Magnitude < 13
 	local nearEgg = World.nearReadyEgg()
@@ -1243,7 +1243,7 @@ local function update(dt: number)
 	elseif (data.totalConjured or 0) == 0 and mana < 10 then
 		guide("Siéntate en tu máquina de lectura a por maná", if seat then seat.Position + Vector3.new(0, 2, 0) else nil, "book")
 	else
-		guide(if (data.totalConjured or 0) < 3 then "Ve al PORTAL y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then PORTAL_POS - Vector3.new(0, 12, 0) else nil, "portal")
+		guide(if (data.totalConjured or 0) < 3 then "Ve a la línea de lanzamiento y conjura un huevo" else "", if (data.totalConjured or 0) < 3 then CAST_SPOT else nil, "portal")
 	end
 end
 

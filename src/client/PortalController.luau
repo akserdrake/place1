@@ -1446,10 +1446,10 @@ local function fireCast(color: Color3)
 	-- la cámara sigue a la bola hasta que entra en el portal
 	local cam0 = camera.CFrame
 	local t0 = os.clock()
-	local dur = 0.7
+	local dur = math.clamp((P - from).Magnitude / 110, 0.7, 1.5)
 	while true do
 		local k = math.min(1, (os.clock() - t0) / dur)
-		local e = 1 - (1 - k) ^ 2
+		local e = k * k * (3 - 2 * k)
 		local pos = from:Lerp(P, e) + Vector3.new(0, math.sin(k * math.pi) * 5, 0)
 		orb.CFrame = CFrame.new(pos)
 		local look = cam0.Position:Lerp(pos - (P - from).Unit * 14 + Vector3.new(0, 4, 0), e * 0.6)

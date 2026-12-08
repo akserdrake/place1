@@ -9,11 +9,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local Luck = require(script.Parent.Luck)
-local MapBuilder = require(script.Parent.MapBuilder)
 
 local PortalService = {}
 
-local PORTAL_RANGE = 40
 local onEggAdded: ((Player) -> ())? = nil
 
 function PortalService.rollDepth(mana: number, luck: number): number
@@ -31,7 +29,7 @@ end
 local function nearPortal(player: Player): boolean
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return root ~= nil and (root.Position - MapBuilder.PortalPosition).Magnitude <= PORTAL_RANGE
+	return root ~= nil and Config.inCastZone(root.Position)
 end
 
 -- Medidor de fuerza: el servidor apunta cuándo empieza la barra; al conjurar calcula dónde
@@ -68,7 +66,7 @@ local function onConjure(player: Player)
 		return { ok = false, busy = true }
 	end
 	if not nearPortal(player) then
-		return { ok = false, msg = "Acércate al PORTAL para conjurar" }
+		return { ok = false, msg = "Ponte detrás de la línea de lanzamiento" }
 	end
 	local inBag = 0
 	for _, e in data.eggs do
@@ -77,7 +75,7 @@ local function onConjure(player: Player)
 		end
 	end
 	if inBag >= Config.EggBag then
-		return { ok = false, msg = "¡Bolsa de huevos llena! Coloca huevos en tus nidos" }
+		return { ok = false, msg = "¡Mochila de huevos llena! Coloca alguno en tu recinto" }
 	end
 
 	-- la fuerza del medidor multiplica la suerte (premia parar arriba del todo)

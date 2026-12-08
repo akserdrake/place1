@@ -8,6 +8,37 @@ local rgb = Color3.fromRGB
 -- Velocidad al andar (la de Roblox es 16; el mapa es grande)
 Config.WalkSpeed = 26
 
+-- Plano del mapa (servidor y cliente leen de aquí). El suelo está a y = groundY.
+-- Zona de recintos: pasillo central (eje Z) con 3 recintos a cada lado. Al norte (-Z) está la
+-- línea de lanzamiento y, detrás, el pasadizo mágico que acaba en el portal.
+Config.Layout = {
+	groundY = 1,
+	avenueW = 76,
+	plotW = 66, -- ancho del recinto (a lo largo del pasillo)
+	plotD = 76, -- fondo del recinto
+	plotZ = { -86, 0, 86 },
+	wallX = 122,
+	southZ = 134,
+	castZ = -168, -- línea de lanzamiento
+	castHalfW = 24,
+	castDepth = 28, -- se puede conjurar desde la línea hasta esta distancia detrás
+	passHalfW = 24,
+	passEndZ = -312,
+	portal = Vector3.new(0, 21, -296),
+	portalRadius = 17,
+	stalls = {
+		Sell = { Vector3.new(-58, 1, -146) },
+		Wand = { Vector3.new(58, 1, -146) },
+	},
+	wheel = Vector3.new(-96, 1, -146),
+}
+
+-- ¿Está en la zona de lanzar (detrás de la línea)?
+function Config.inCastZone(pos: Vector3): boolean
+	local L = Config.Layout
+	return math.abs(pos.X) <= L.castHalfW and pos.Z >= L.castZ - 3 and pos.Z <= L.castZ + L.castDepth
+end
+
 -- Iconos de la GUI (del FOLK Icon Pack, subidos a la cuenta del juego)
 Config.Icons = {
 	shop = "rbxassetid://138562971102854",

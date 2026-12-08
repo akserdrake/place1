@@ -1,33 +1,42 @@
 --!strict
--- Genera el mapa en tiempo de ejecución, en piezas con STUDS y colores muy vivos:
---   · Prado a cuadros verde chillón, cerrado por acantilados de tierra a cuadros con borde de hierba.
---   · Un pasillo central común (camino naranja a cuadros) con el PORTAL en el medio y el
---     GRIMORIO al fondo norte.
---   · 4 recintos a cada lado, abiertos al pasillo: valla de madera, nidos para los huevos,
---     prado donde pasean las criaturas y plataforma de cobro.
+-- Genera el mapa en tiempo de ejecución, en piezas con studs:
+--   · ZONA DE RECINTOS: un solo suelo liso, 3 recintos a cada lado de un pasillo, muros
+--     limpios alrededor. Delante de cada recinto, su máquina de lectura y sus carteles.
+--   · Junto a la LÍNEA DE LANZAMIENTO (norte): las tiendas VENDER y VARITAS y la ruleta.
+--   · Detrás de la línea: el PASADIZO MÁGICO y, al fondo, el PORTAL.
+-- El plano está en Config.Layout.
 
 local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
 local Shared = game:GetService("ReplicatedStorage"):WaitForChild("Shared")
 local Config = require(Shared.Config)
 local ReadingRig = require(Shared.ReadingRig)
+local PortalModel = require(Shared.PortalModel)
+local WandModel = require(Shared.WandModel)
 
 local MapBuilder = {}
 
 local map: Folder
 local hex = Color3.fromHex
+local WHITE, BLACK = Color3.new(1, 1, 1), Color3.new(0, 0, 0)
+local FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 
--- Paleta (colores saturados; cada uno con su función)
+local L = Config.Layout
+local GY = L.groundY
+local PLOT_W, PLOT_D = L.plotW, L.plotD
+
+-- Paleta
 local P = {
-	grassA = hex("63d321"), grassB = hex("52c01a"), grassLip = hex("4fd12a"), grassLipDark = hex("3aa81c"),
-	dirtA = hex("8f5a2e"), dirtB = hex("7c4b25"), dirtDark = hex("5e3518"),
-	pathA = hex("ffb52e"), pathB = hex("ff8f1f"), pathEdge = hex("fff3c8"),
+	grass = hex("7ed957"), grassDark = hex("58ad3c"), under = hex("6cc04a"),
+	wallA = hex("b9a6e0"), wallB = hex("ad99d6"), wallBase = hex("8a76b8"), lip = hex("f6d675"),
 	wood = hex("c98a40"), woodDark = hex("8a5424"),
-	leafA = hex("4cc93a"), leafB = hex("72e04a"), leafDark = hex("2f9a2a"),
-	stone = hex("b9b4d8"), stoneDark = hex("6e6a94"), stoneLight = hex("e2def8"),
-	gold = hex("ffc800"), magic = hex("d000ff"), cyan = hex("00e5ff"),
-	roof = hex("7a1fd0"), red = hex("ff2d3d"), white = hex("ffffff"),
-	straw = hex("e8c45a"), strawDark = hex("b8902e"),
+	passFloor = hex("342a62"), passFloorB = hex("3c316e"), passWall = hex("2a2252"), passWallB = hex("31285c"),
+	stone = hex("5a5190"), stoneDark = hex("2e2850"),
+	gold = hex("ffc94a"), magic = hex("b56bff"), cyan = hex("62e8ff"), pink = hex("ff6ac8"),
+	slate = hex("232842"), slateHi = hex("353c61"), white = hex("ffffff"), red = hex("f4465a"),
 }
+-- Color de la valla de cada recinto
+local PLOT_COLORS = { hex("ff7a6b"), hex("4fb8ff"), hex("ffd04a"), hex("5fd6a0"), hex("b78cff"), hex("ff8fc8") }
 
 local STUDS = { "TopSurface", "BottomSurface", "FrontSurface", "BackSurface", "LeftSurface", "RightSurface" }
 
@@ -70,273 +79,58 @@ local function light(parent: BasePart, color: Color3, range: number, brightness:
 	l.Parent = parent
 end
 
-local function billboardTitle(parent: BasePart, text: string, offset: number, c1: Color3, c2: Color3)
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(320, 80)
-	bb.StudsOffsetWorldSpace = Vector3.new(0, offset, 0)
-	bb.MaxDistance = 260
-	bb.Parent = parent
-	local t = Instance.new("TextLabel")
-	t.Size = UDim2.fromScale(1, 1)
-	t.BackgroundTransparency = 1
-	t.Text = text
-	t.TextScaled = true
-	t.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-	t.TextColor3 = Color3.new(1, 1, 1)
-	t.Parent = bb
-	local st = Instance.new("UIStroke")
-	st.Thickness = 4
-	st.Parent = t
-	local g = Instance.new("UIGradient")
-	g.Rotation = 90
-	g.Color = ColorSequence.new(c1, c2)
-	g.Parent = t
+local function new(class: string, props: { [string]: any }, parent: Instance?): any
+	local o = Instance.new(class)
+	for k, v in props do
+		(o :: any)[k] = v
+	end
+	if parent then
+		o.Parent = parent
+	end
+	return o
+end
+
+local function textLabel(parent: Instance, props: { [string]: any }, strokeT: number?): TextLabel
+	local t = new("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), FontFace = FONT, TextScaled = true, TextColor3 = WHITE }, parent)
+	for k, v in props do
+		(t :: any)[k] = v
+	end
+	if strokeT ~= 0 then
+		new("UIStroke", { Thickness = strokeT or 3, Color = BLACK }, t)
+	end
+	return t
+end
+
+-- Cartel flotante: solo texto, limpio
+local function floating(parent: BasePart, text: string, color: Color3, offset: number, height: number, maxDist: number): BillboardGui
+	local bb = new("BillboardGui", {
+		Size = UDim2.new(0, 320, 0, height), StudsOffsetWorldSpace = Vector3.new(0, offset, 0),
+		MaxDistance = maxDist, LightInfluence = 0,
+	}, parent)
+	textLabel(bb, { Text = text, TextColor3 = color }, 3)
+	return bb
+end
+
+local function invisible(parent: Instance, name: string, pos: Vector3): Part
+	local p = block(parent, name, Vector3.one * 0.2, CFrame.new(pos), WHITE, { noCollide = true, transparency = 1, smooth = true })
+	p.CanQuery = false
+	p.CanTouch = false
+	return p
 end
 
 ----------------------------------------------------------------------
--- Props voxel (siempre en capas: base + cuerpo + detalle)
+-- Datos que usan los servicios
 ----------------------------------------------------------------------
--- Árbol voxel: tronco con raíces y copas escalonadas (oscuro abajo, claro arriba)
-local function tree(parent: Instance, base: CFrame, s: number)
-	local m = Instance.new("Model")
-	m.Name = "Tree"
-	block(m, "Root", Vector3.new(5, 1.4, 5) * s, base * CFrame.new(0, 0.7 * s, 0), P.woodDark)
-	block(m, "Trunk", Vector3.new(2.6, 11, 2.6) * s, base * CFrame.new(0, 6 * s, 0), P.wood)
-	block(m, "Branch", Vector3.new(4, 1.2, 1.2) * s, base * CFrame.new(1.6 * s, 8 * s, 0) * CFrame.Angles(0, 0, math.rad(35)), P.wood)
-	local clumps = {
-		{ Vector3.new(12, 4, 12), Vector3.new(0, 12, 0), P.leafDark },
-		{ Vector3.new(10, 4, 10), Vector3.new(1, 15.5, 0.5), P.leafA },
-		{ Vector3.new(7, 3, 7), Vector3.new(-0.5, 18.5, -0.5), P.leafB },
-		{ Vector3.new(4, 2, 4), Vector3.new(0.5, 20.6, 0.5), P.leafB },
-		{ Vector3.new(6, 3, 6), Vector3.new(4.5, 13.5, 3), P.leafA },
-	}
-	for i, cl in clumps do
-		block(m, "Leaves" .. i, cl[1] * s, base * CFrame.new(cl[2] * s), cl[3])
-	end
-	m.Parent = parent
-end
+MapBuilder.PortalPosition = L.portal
+MapBuilder.Stalls = L.stalls
 
--- Cristal mágico escalonado sobre roca
-local function crystal(parent: Instance, base: CFrame, color: Color3, s: number)
-	local m = Instance.new("Model")
-	m.Name = "Crystal"
-	block(m, "Rock", Vector3.new(5, 1.5, 5) * s, base * CFrame.new(0, 0.75 * s, 0), P.stoneDark)
-	local steps = { { 3, 4 }, { 2.2, 3 }, { 1.4, 2.4 }, { 0.7, 1.6 } }
-	local y = 1.5
-	for i, st in steps do
-		local p = block(m, "Shard" .. i, Vector3.new(st[1], st[2], st[1]) * s, base * CFrame.new(0, (y + st[2] / 2) * s, 0), color, { neon = i >= 3 })
-		if i < 3 then
-			p.Color = color:Lerp(Color3.new(0, 0, 0), 0.25)
-		end
-		y += st[2]
-	end
-	light(m:FindFirstChild("Shard4") :: BasePart, color, 16, 1)
-	m.Parent = parent
-end
-
--- Matas de hierba
-local function bush(parent: Instance, base: CFrame, s: number)
-	block(parent, "Bush", Vector3.new(4, 2.4, 4) * s, base * CFrame.new(0, 1.2 * s, 0), P.leafDark)
-	block(parent, "BushTop", Vector3.new(3, 1.6, 3) * s, base * CFrame.new(0.3 * s, 2.8 * s, 0), P.leafA)
-end
-
-----------------------------------------------------------------------
--- Dimensiones
-----------------------------------------------------------------------
-local CORRIDOR_W = 74 -- ancho del pasillo central (eje X)
-local LENGTH = 430 -- largo del pasillo (eje Z)
-local PLOT_W, PLOT_D = 66, 76 -- recinto: ancho a lo largo del pasillo, fondo hacia fuera
-local PLOT_Z = { -135, 0, 135 } -- 3 por lado = 6 jugadores por servidor, bien separados
-local OUTER_X = CORRIDOR_W / 2 + PLOT_D + 4
-
-MapBuilder.PortalPosition = Vector3.new(0, 15, 0)
--- tiendas del pasillo: una pareja (VENDER + VARITAS) a cada lado del portal, en el centro del
--- pasillo (como estaba el libro al principio), mirando al portal. Van en el hueco entre recintos
--- para no tapar las máquinas de lectura ni los carteles.
-MapBuilder.Stalls = {
-	Sell = { Vector3.new(-10, 0, -67), Vector3.new(10, 0, 67) },
-	Wand = { Vector3.new(10, 0, -67), Vector3.new(-10, 0, 67) },
-}
-
--- Suelo a cuadros (dos tonos) en baldosas grandes
-local function checker(parent: Instance, name: string, x0: number, x1: number, z0: number, z1: number, y: number, tile: number, a: Color3, b: Color3, h: number?)
-	local nx = math.max(1, math.floor((x1 - x0) / tile + 0.5))
-	local nz = math.max(1, math.floor((z1 - z0) / tile + 0.5))
-	local tw, td = (x1 - x0) / nx, (z1 - z0) / nz
-	local hh = h or 1
-	for ix = 0, nx - 1 do
-		for iz = 0, nz - 1 do
-			local col = if (ix + iz) % 2 == 0 then a else b
-			block(parent, name, Vector3.new(tw, hh, td), CFrame.new(x0 + tw * (ix + 0.5), y - hh / 2, z0 + td * (iz + 0.5)), col)
-		end
-	end
-end
-
--- Acantilado de tierra a cuadros en terrazas, con borde de hierba que "gotea" hacia dentro
-local function cliff(parent: Instance, a: Vector3, b: Vector3, inward: Vector3, rng: Random)
-	local len = (b - a).Magnitude
-	local dir = (b - a).Unit
-	local seg = 12
-	local n = math.floor(len / seg)
-	for tier = 1, 1 do
-		local depth = 14
-		local off = inward * -((tier - 1) * depth + depth / 2)
-		for j = 0, n - 1 do
-			local h = 16 + tier * 14 + rng:NextInteger(-2, 3) * 2
-			local mid = a + dir * (seg * (j + 0.5)) + off
-			local cf = CFrame.lookAt(mid, mid + dir)
-			-- tierra en dos tonos (cuadros verticales)
-			local half = h / 2
-			block(parent, "Dirt", Vector3.new(depth, half, seg + 0.05), cf * CFrame.new(0, half / 2, 0), if j % 2 == 0 then P.dirtA else P.dirtB)
-			block(parent, "Dirt", Vector3.new(depth, h - half, seg + 0.05), cf * CFrame.new(0, half + (h - half) / 2, 0), if j % 2 == 0 then P.dirtB else P.dirtA)
-			-- tapa de hierba
-			block(parent, "Lip", Vector3.new(depth + 1.4, 2.4, seg + 0.1), cf * CFrame.new(0, h + 1.2, 0), P.grassLip)
-			-- goteos de hierba por la cara que mira al mapa
-			if tier == 1 then
-				for _ = 1, 1 do
-					local dz = rng:NextNumber(-seg / 2 + 1.5, seg / 2 - 1.5)
-					local dh = rng:NextInteger(2, 5)
-					local w = rng:NextInteger(2, 4)
-					local face = cf * CFrame.new(0, 0, dz)
-					local drip = block(parent, "Drip", Vector3.new(1.2, dh, w), face * CFrame.new(0, h - dh / 2 + 0.2, 0) + inward * (depth / 2 + 0.6), if rng:NextNumber() < 0.5 then P.grassLip else P.grassLipDark)
-					drip.CanCollide = false
-				end
-			end
-			-- árboles sobre las terrazas
-			if rng:NextNumber() < 0.15 then
-				tree(parent, cf * CFrame.new(0, h + 2.4, 0), rng:NextNumber(0.6, 0.9))
-			elseif rng:NextNumber() < 0.1 then
-				bush(parent, cf * CFrame.new(rng:NextNumber(-4, 4), h + 2.4, 0), 1)
-			end
-		end
-	end
-end
-
-local function buildGround()
-	local W = OUTER_X * 2 + 8
-	block(map, "Ground", Vector3.new(W + 80, 4, LENGTH + 100), CFrame.new(0, -3, 0), P.grassB)
-	-- Prado a cuadros por todas partes
-	checker(map, "Grass", -W / 2, W / 2, -LENGTH / 2 - 10, LENGTH / 2 + 10, 0, 12, P.grassA, P.grassB)
-	-- Camino central naranja a cuadros, con bordes brillantes
-	local pathW = 18
-	checker(map, "Path", -pathW / 2, pathW / 2, -LENGTH / 2 + 4, LENGTH / 2 - 4, 0.4, 6, P.pathA, P.pathB, 0.6)
-	for _, sx in { -1, 1 } do
-		block(map, "PathEdge", Vector3.new(1, 0.7, LENGTH - 8), CFrame.new(sx * (pathW / 2 + 0.5), 0.35, 0), P.pathEdge)
-	end
-	-- Acantilados que cierran el mapa
-	local rng = Random.new(42)
-	local zN, zS = -LENGTH / 2 - 10, LENGTH / 2 + 10
-	local xW, xE = -W / 2, W / 2
-	cliff(map, Vector3.new(xW, 0, zN), Vector3.new(xW, 0, zS), Vector3.new(1, 0, 0), rng)
-	cliff(map, Vector3.new(xE, 0, zS), Vector3.new(xE, 0, zN), Vector3.new(-1, 0, 0), rng)
-	cliff(map, Vector3.new(xE, 0, zN), Vector3.new(xW, 0, zN), Vector3.new(0, 0, 1), rng)
-	cliff(map, Vector3.new(xW, 0, zS), Vector3.new(xE, 0, zS), Vector3.new(0, 0, -1), rng)
-	-- Árboles en los huecos entre recintos
-	for _, z in { -200, -67, 67, 200 } do
-		for _, sx in { -1, 1 } do
-			tree(map, CFrame.new(sx * (CORRIDOR_W / 2 + PLOT_D / 2 + 2), 0, z), 0.9)
-		end
-	end
-	-- Entrada sur: árboles grandes y cristales
-	for _, sx in { -1, 1 } do
-		tree(map, CFrame.new(sx * 18, 0, LENGTH / 2 - 8), 1.2)
-		crystal(map, CFrame.new(sx * 8, 0, LENGTH / 2 - 14), P.cyan, 1.2)
-	end
-end
-
-----------------------------------------------------------------------
--- El portal comunitario (centro del pasillo)
-----------------------------------------------------------------------
-local function buildPortal()
-	local m = Instance.new("Model")
-	m.Name = "Portal"
-	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- siempre cargado (los efectos lo buscan)
-	local c = MapBuilder.PortalPosition
-	-- Estrado escalonado
-	block(m, "Dais1", Vector3.new(46, 1.6, 32), CFrame.new(0, 0.8, 0), P.stoneDark)
-	block(m, "Dais2", Vector3.new(38, 1.6, 24), CFrame.new(0, 2.4, 0), P.stone)
-	block(m, "Dais3", Vector3.new(30, 1, 16), CFrame.new(0, 3.7, 0), P.roof)
-	-- Arco de piedra en el plano XY (se ve desde los dos lados del pasillo)
-	local R, n = 12, 28
-	for k = 1, n do
-		local a = k / n * math.pi * 2
-		local pos = c + Vector3.new(math.cos(a) * (R + 2.2), math.sin(a) * (R + 2.2), 0)
-		if pos.Y > 3.5 then
-			block(m, "Arch", Vector3.new(4.4, 4.4, 5), CFrame.new(pos) * CFrame.Angles(0, 0, a), if k % 2 == 0 then P.stoneDark else P.stone)
-		end
-	end
-	for k = 1, 36 do
-		local a = k / 36 * math.pi * 2
-		local pos = c + Vector3.new(math.cos(a) * R, math.sin(a) * R, 0)
-		if pos.Y > 4 then
-			block(m, "Rune", Vector3.new(1.4, 1.4, 5.4), CFrame.new(pos) * CFrame.Angles(0, 0, a), P.magic, { neon = true, noCollide = true })
-		end
-	end
-	-- corona exterior: segundo arco escalonado con piezas doradas
-	for k = 1, 22 do
-		local a = k / 22 * math.pi * 2
-		local pos = c + Vector3.new(math.cos(a) * (R + 6.4), math.sin(a) * (R + 6.4), 0)
-		if pos.Y > 6 then
-			block(m, "Crown", Vector3.new(3.4, 3.4, 3.6), CFrame.new(pos) * CFrame.Angles(0, 0, a), if k % 2 == 0 then P.gold else P.roof)
-			if k % 2 == 0 then
-				block(m, "Spike", Vector3.new(1.6, 3, 1.6), CFrame.new(pos + (pos - c).Unit * 2.6) * CFrame.Angles(0, 0, a - math.pi / 2), P.gold)
-			end
-		end
-	end
-	-- piedra clave con gema gigante
-	block(m, "Keystone", Vector3.new(7, 7, 6), CFrame.new(c + Vector3.new(0, R + 6.6, 0)) * CFrame.Angles(0, 0, math.rad(45)), P.stoneDark)
-	local gem = block(m, "KeyGem", Vector3.new(4, 4, 6.6), CFrame.new(c + Vector3.new(0, R + 6.6, 0)) * CFrame.Angles(0, 0, math.rad(45)), P.cyan, { neon = true, noCollide = true })
-	light(gem, P.cyan, 30, 2)
-	-- obeliscos (dos por lado) con bandas de luz y cristal arriba
-	for _, sx in { -1, 1 } do
-		for _, off in { 0, 9 } do
-			local x = sx * (20 + off)
-			local h = if off == 0 then 24 else 16
-			block(m, "ObeliskBase", Vector3.new(7, 2, 7), CFrame.new(x, 1, 0), P.stoneDark)
-			block(m, "Obelisk", Vector3.new(5, h, 5), CFrame.new(x, 2 + h / 2, 0), if off == 0 then P.stone else P.stoneDark)
-			for b = 1, 3 do
-				block(m, "Band", Vector3.new(5.3, 0.8, 5.3), CFrame.new(x, 2 + h * b / 4, 0), P.magic, { neon = true, noCollide = true })
-			end
-			block(m, "ObeliskCap", Vector3.new(7, 2, 7), CFrame.new(x, 3 + h, 0), P.gold)
-			crystal(m, CFrame.new(x, 4 + h, 0), if off == 0 then P.magic else P.cyan, if off == 0 then 1.2 else 0.9)
-		end
-	end
-	-- círculo de runas en el suelo alrededor del portal
-	for k = 1, 40 do
-		local a = k / 40 * math.pi * 2
-		local tile = block(m, "FloorRune", Vector3.new(2.6, 0.3, 1.2), CFrame.new(math.cos(a) * 25, 0.6, math.sin(a) * 25) * CFrame.Angles(0, -a, 0), if k % 2 == 0 then P.magic else P.cyan, { neon = true, noCollide = true })
-		tile.CanQuery = false
-	end
-	local membrane = block(m, "Membrane", Vector3.new(0.6, R * 2 - 1, R * 2 - 1), CFrame.new(c) * CFrame.Angles(0, math.rad(90), 0), P.magic, { neon = true, noCollide = true, shape = Enum.PartType.Cylinder, transparency = 0.35 })
-	light(membrane, P.magic, 50, 3)
-	local att = Instance.new("Attachment")
-	att.Parent = membrane
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	pe.Rate = 30
-	pe.Lifetime = NumberRange.new(1.5, 2.5)
-	pe.Speed = NumberRange.new(1, 3)
-	pe.SpreadAngle = Vector2.new(180, 180)
-	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.8), NumberSequenceKeypoint.new(1, 0) })
-	pe.Color = ColorSequence.new(P.magic, P.cyan)
-	pe.LightEmission = 1
-	pe.Parent = att
-	m.PrimaryPart = membrane
-	billboardTitle(membrane, "PORTAL", R + 6, hex("ff2bd6"), hex("a800ff"))
-	m.Parent = map
-	return m
-end
-
-----------------------------------------------------------------------
--- Recintos de los jugadores (coordenadas locales: -Z = entrada al pasillo)
-----------------------------------------------------------------------
-local EGG_SPOTS = {} -- nidos: 2 filas de 4 a la izquierda de la entrada
+local EGG_SPOTS = {} -- sitios por defecto para huevos sin posición guardada
 for row = 0, 1 do
 	for col = 0, 3 do
 		table.insert(EGG_SPOTS, Vector3.new(-26 + col * 6.2, 0, -14 + row * 8))
 	end
 end
-local MEADOW_SPOTS = {} -- prado del fondo: dónde aparece cada criatura (luego pasean)
+local MEADOW_SPOTS = {} -- dónde aparece cada criatura (luego pasean)
 for row = 0, 2 do
 	for col = 0, 4 do
 		table.insert(MEADOW_SPOTS, Vector3.new(-22 + col * 11, 0, 2 + row * 10))
@@ -344,74 +138,211 @@ for row = 0, 2 do
 end
 MapBuilder.EggSpots = EGG_SPOTS
 MapBuilder.MeadowSpots = MEADOW_SPOTS
--- zona por la que pasean las criaturas (local x0, x1, z0, z1)
 MapBuilder.Meadow = { -26, 26, -6, 30 }
 
 ----------------------------------------------------------------------
--- Máquina de lectura de cada recinto: está DELANTE del recinto, en el pasillo. Es uno de los
--- arcos del pack de barras de dominadas (sin la barra), con una silla y un atril con el libro.
--- Cambia de arco cada 5 niveles de lectura (ReadingRig.Tiers).
+-- Suelo y muros de la zona de recintos
 ----------------------------------------------------------------------
-MapBuilder.NookLocal = CFrame.new(20, 0, -PLOT_D / 2 - 8.5)
+local WALL_H = 24
+
+-- Muro de bloques a cuadros en dos tonos, con zócalo y remate dorado. a y b en el plano XZ.
+local function wall(parent: Instance, a: Vector3, b: Vector3, h: number, colA: Color3, colB: Color3, base: Color3, lip: Color3, thick: number)
+	local len = (b - a).Magnitude
+	if len < 1 then
+		return
+	end
+	local dir = (b - a).Unit
+	local n = math.max(1, math.floor(len / 12 + 0.5))
+	local seg = len / n
+	for j = 0, n - 1 do
+		local mid = a + dir * (seg * (j + 0.5))
+		local cf = CFrame.lookAt(Vector3.new(mid.X, GY, mid.Z), Vector3.new(mid.X, GY, mid.Z) + dir)
+		local rows = 2
+		for r = 0, rows - 1 do
+			local rh = (h - 3) / rows
+			block(parent, "Wall", Vector3.new(thick, rh, seg), cf * CFrame.new(0, 3 + rh * (r + 0.5), 0), if (j + r) % 2 == 0 then colA else colB)
+		end
+		block(parent, "WallBase", Vector3.new(thick + 1, 3, seg), cf * CFrame.new(0, 1.5, 0), base)
+		block(parent, "WallLip", Vector3.new(thick + 1.6, 1.6, seg), cf * CFrame.new(0, h + 0.8, 0), lip)
+	end
+end
+
+local function buildGround()
+	local depth = L.southZ - L.passEndZ + 200
+	local midZ = (L.southZ + L.passEndZ) / 2
+	-- terreno exterior (para que desde arriba nunca se vea el vacío)
+	block(map, "Outside", Vector3.new(L.wallX * 2 + 500, 4, depth + 300), CFrame.new(0, -4, midZ), P.grassDark)
+	-- EL suelo: una sola pieza lisa, igual dentro y fuera de los recintos
+	block(map, "Ground", Vector3.new(L.wallX * 2, 4, L.southZ - L.castZ), CFrame.new(0, GY - 2, (L.southZ + L.castZ) / 2), P.grass)
+	-- muros
+	local x, s, c, w = L.wallX, L.southZ, L.castZ, L.passHalfW
+	local function side(a: Vector3, b: Vector3)
+		wall(map, a, b, WALL_H, P.wallA, P.wallB, P.wallBase, P.lip, 6)
+	end
+	side(Vector3.new(-x - 3, 0, c), Vector3.new(-x - 3, 0, s))
+	side(Vector3.new(x + 3, 0, s), Vector3.new(x + 3, 0, c))
+	side(Vector3.new(x + 6, 0, s + 3), Vector3.new(-x - 6, 0, s + 3))
+	side(Vector3.new(-x - 6, 0, c - 3), Vector3.new(-w - 6, 0, c - 3))
+	side(Vector3.new(w + 6, 0, c - 3), Vector3.new(x + 6, 0, c - 3))
+end
+
+----------------------------------------------------------------------
+-- Línea de lanzamiento
+----------------------------------------------------------------------
+local function buildCastLine()
+	local w = L.passHalfW * 2
+	block(map, "CastLine", Vector3.new(w, 0.3, 1.6), CFrame.new(0, GY + 0.1, L.castZ), P.cyan, { neon = true, noCollide = true })
+	for _, sx in { -1, 1 } do
+		-- mojones a los lados con cristal
+		local x = sx * (w / 2 + 2)
+		block(map, "Post", Vector3.new(4, 2, 4), CFrame.new(x, GY + 1, L.castZ), P.stoneDark)
+		block(map, "Post", Vector3.new(2.6, 6, 2.6), CFrame.new(x, GY + 5, L.castZ), P.stone)
+		block(map, "Post", Vector3.new(3.4, 1, 3.4), CFrame.new(x, GY + 8.5, L.castZ), P.gold)
+		local gem = block(map, "PostGem", Vector3.new(1.8, 2.8, 1.8), CFrame.new(x, GY + 11, L.castZ) * CFrame.Angles(0, math.rad(45), 0), P.cyan, { neon = true, noCollide = true })
+		light(gem, P.cyan, 14, 1)
+	end
+	local txt = block(map, "CastText", Vector3.new(w - 6, 0.1, 6), CFrame.new(0, GY + 0.06, L.castZ + 5), P.grass, { noCollide = true, transparency = 1, smooth = true })
+	txt.CanQuery = false
+	local sg = new("SurfaceGui", { Face = Enum.NormalId.Top, CanvasSize = Vector2.new(840, 120), LightInfluence = 0 }, txt)
+	textLabel(sg, { Text = "LÍNEA DE LANZAMIENTO", TextColor3 = hex("eafcff") }, 6)
+end
+
+----------------------------------------------------------------------
+-- Pasadizo mágico hasta el portal
+----------------------------------------------------------------------
+-- libro de hechizos flotando (tapas, páginas y marca)
+local function floatingBook(parent: Instance, cf: CFrame, cover: Color3)
+	local m = new("Model", { Name = "SpellBook" }, parent)
+	for _, sx in { -1, 1 } do
+		local half = cf * CFrame.new(sx * 1.5, 0, 0) * CFrame.Angles(0, 0, math.rad(sx * 14))
+		block(m, "Cover", Vector3.new(3, 0.5, 4), half, cover)
+		block(m, "Pages", Vector3.new(2.6, 0.4, 3.6), half * CFrame.new(0, 0.4, 0), hex("fff2d0"))
+		block(m, "Line", Vector3.new(1.6, 0.1, 0.4), half * CFrame.new(0, 0.66, -0.6), cover, { neon = true, noCollide = true })
+		block(m, "Line", Vector3.new(1.6, 0.1, 0.4), half * CFrame.new(0, 0.66, 0.6), cover, { neon = true, noCollide = true })
+	end
+	for _, p in m:GetChildren() do
+		(p :: BasePart).CanCollide = false
+	end
+	m.PrimaryPart = m:FindFirstChild("Cover") :: BasePart
+	m:AddTag("Floating")
+end
+
+local function crystalCluster(parent: Instance, base: CFrame, color: Color3, s: number)
+	block(parent, "Rock", Vector3.new(6, 1.4, 5) * s, base * CFrame.new(0, 0.7 * s, 0), P.stoneDark)
+	local spikes = { { 0, 0, 2.2, 7, 0 }, { -1.8, 0.6, 1.5, 4.5, 14 }, { 1.7, -0.4, 1.4, 3.6, -16 }, { 0.6, 1.4, 1, 2.6, -8 } }
+	for _, k in spikes do
+		local cf = base * CFrame.new(k[1] * s, 1.4 * s, k[2] * s) * CFrame.Angles(0, 0, math.rad(k[5]))
+		block(parent, "Shard", Vector3.new(k[3], k[4] * 0.7, k[3]) * s, cf * CFrame.new(0, k[4] * 0.35 * s, 0), color:Lerp(BLACK, 0.2))
+		block(parent, "ShardTip", Vector3.new(k[3] * 0.6, k[4] * 0.35, k[3] * 0.6) * s, cf * CFrame.new(0, k[4] * 0.87 * s, 0), color, { neon = true, noCollide = true })
+	end
+end
+
+local function buildPassage()
+	local w, z0, z1 = L.passHalfW, L.castZ, L.passEndZ
+	local len = z0 - z1
+	block(map, "PassGround", Vector3.new(w * 2, 4, len), CFrame.new(0, GY - 2, (z0 + z1) / 2), P.passFloor)
+	-- baldosas y sendero de runas
+	for k = 0, math.floor(len / 10) - 1 do
+		local z = z0 - 5 - k * 10
+		for _, sx in { -1, 1 } do
+			if k % 2 == (if sx > 0 then 0 else 1) then
+				block(map, "PassTile", Vector3.new(w - 5, 0.1, 10), CFrame.new(sx * (w / 2 + 1.5), GY + 0.02, z), P.passFloorB, { noCollide = true })
+			end
+		end
+		if k >= 1 then
+			block(map, "RuneDash", Vector3.new(1.4, 0.15, 4), CFrame.new(0, GY + 0.05, z), if k % 2 == 0 then P.magic else P.cyan, { neon = true, noCollide = true })
+			for _, sx in { -1, 1 } do
+				block(map, "RuneDot", Vector3.new(1, 0.15, 1), CFrame.new(sx * 3, GY + 0.05, z + 3), P.gold, { neon = true, noCollide = true })
+			end
+		end
+	end
+	-- muros altos y oscuros
+	for _, sx in { -1, 1 } do
+		local x = sx * (w + 3)
+		local a, b = Vector3.new(x, 0, z0 - 6), Vector3.new(x, 0, z1 - 6)
+		if sx > 0 then
+			a, b = b, a
+		end
+		wall(map, a, b, 34, P.passWall, P.passWallB, P.stoneDark, P.gold, 6)
+		-- contrafuertes con cristales y glifos de luz en el muro
+		for k = 1, 4 do
+			local z = z0 - 12 - (k - 1) * 30
+			block(map, "Buttress", Vector3.new(3, 22, 5), CFrame.new(sx * (w - 1), GY + 11, z), P.stone)
+			block(map, "ButtressCap", Vector3.new(4, 1.6, 6.4), CFrame.new(sx * (w - 1), GY + 22.8, z), P.gold)
+			local col = if k % 2 == 0 then P.magic else P.cyan
+			local gem = block(map, "Lamp", Vector3.new(2, 3.4, 2), CFrame.new(sx * (w - 1.4), GY + 26.4, z) * CFrame.Angles(0, math.rad(45), 0), col, { neon = true, noCollide = true })
+			light(gem, col, 26, 1.4)
+			crystalCluster(map, CFrame.new(sx * (w - 4), GY, z - 14), col, 1)
+			-- glifo (dibujo de píxeles)
+			local glyph = { "0110", "1001", "1111", "0100", "1010" }
+			for r, row in glyph do
+				for c = 1, #row do
+					if string.sub(row, c, c) == "1" then
+						block(map, "Glyph", Vector3.new(0.4, 1.4, 1.4), CFrame.new(sx * (w + 0.1), GY + 18 - r * 1.5, z - 15 + (c - 2.5) * 1.5), col, { neon = true, noCollide = true })
+					end
+				end
+			end
+		end
+		-- libros flotantes
+		for k = 1, 4 do
+			local z = z0 - 26 - (k - 1) * 28
+			floatingBook(map, CFrame.new(sx * (w - 8 - (k % 2) * 3), GY + 12 + (k % 3) * 4, z) * CFrame.Angles(math.rad(-20), math.rad(sx * 35), 0), if k % 2 == 0 then hex("8a3cff") else hex("d8466e"))
+		end
+	end
+	-- arcos con farol colgante
+	for k = 1, 3 do
+		local z = z0 - 28 - (k - 1) * 34
+		for _, sx in { -1, 1 } do
+			block(map, "ArchLeg", Vector3.new(3, 4, 3), CFrame.new(sx * (w - 2), GY + 31, z), P.stoneDark)
+			for j = 1, 3 do
+				block(map, "ArchStep", Vector3.new(7, 2.6, 3), CFrame.new(sx * (w - 3 - j * 5.4), GY + 32 + j * 2, z), if j % 2 == 0 then P.stone else P.stoneDark, { noCollide = true })
+			end
+		end
+		block(map, "ArchKey", Vector3.new(8, 3, 3.4), CFrame.new(0, GY + 39, z), P.gold, { noCollide = true })
+		block(map, "Chain", Vector3.new(0.5, 6, 0.5), CFrame.new(0, GY + 35, z), P.stoneDark, { noCollide = true })
+		local star = block(map, "Star", Vector3.new(2.4, 2.4, 2.4), CFrame.new(0, GY + 31, z) * CFrame.Angles(math.rad(45), 0, math.rad(45)), hex("fff0a8"), { neon = true, noCollide = true })
+		light(star, hex("ffe9a0"), 30, 1.2)
+	end
+	-- fondo detrás del portal con estrellas
+	block(map, "PassEnd", Vector3.new(w * 2 + 12, 60, 4), CFrame.new(0, GY + 28, z1 - 8), P.passWall)
+	local rng = Random.new(7)
+	for _ = 1, 46 do
+		local s = rng:NextNumber(0.5, 1.2)
+		block(map, "Spark", Vector3.new(s, s, 0.3), CFrame.new(rng:NextNumber(-w, w), GY + rng:NextNumber(3, 55), z1 - 5.8), if rng:NextNumber() < 0.5 then hex("ffffff") else P.cyan, { neon = true, noCollide = true })
+	end
+	-- polvo mágico en el aire
+	local dust = block(map, "Dust", Vector3.new(w * 2 - 6, 1, len - 20), CFrame.new(0, GY + 8, (z0 + z1) / 2), P.magic, { noCollide = true, transparency = 1, smooth = true })
+	dust.CanQuery = false
+	new("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/sparkles_main.dds", Rate = 22, Lifetime = NumberRange.new(4, 6),
+		Speed = NumberRange.new(0.5, 1.5), SpreadAngle = Vector2.new(60, 60), LightEmission = 1,
+		Shape = Enum.ParticleEmitterShape.Box, ShapeStyle = Enum.ParticleEmitterShapeStyle.Volume,
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0.7), NumberSequenceKeypoint.new(1, 0) }),
+		Color = ColorSequence.new(P.cyan, P.magic),
+	}, dust)
+end
+
+local function buildPortal(): Model
+	local portal = PortalModel.build(map, CFrame.new(L.portal), L.portalRadius, P.magic, { floor = L.portal.Y - GY, pillars = false })
+	local m = portal.model
+	m.ModelStreamingMode = Enum.ModelStreamingMode.Persistent -- siempre cargado (los efectos lo buscan)
+	floating(portal.membrane, "PORTAL", hex("f3d6ff"), L.portalRadius + 11, 54, 220)
+	return m
+end
+
+----------------------------------------------------------------------
+-- Máquina de lectura (delante de cada recinto): arco del pack de barras + silla + atril
+----------------------------------------------------------------------
+MapBuilder.NookLocal = CFrame.new(21, 0, -PLOT_D / 2 - 8.5)
 MapBuilder.NookTiers = ReadingRig.Tiers
 
 function MapBuilder.nookTier(bookLevel: number): number
 	return math.clamp(math.floor(bookLevel / 5) + 1, 1, #ReadingRig.Tiers)
 end
 
--- el suelo del recinto en coordenadas locales (y = 0 = suelo del pasillo)
+-- suelo del recinto en coordenadas locales (y = 0 = suelo)
 local function plotGround(plot: Model): CFrame
-	return (plot.PrimaryPart :: BasePart).CFrame * CFrame.new(0, -0.5, 0)
-end
-
--- Cartel flotante con icono de la GUI + texto, centrados
-local function iconBillboard(parent: BasePart, icon: string, text: string, offset: number, color: Color3, maxDist: number?): BillboardGui
-	local bb = Instance.new("BillboardGui")
-	bb.Size = UDim2.fromOffset(340, 64)
-	bb.StudsOffsetWorldSpace = Vector3.new(0, offset, 0)
-	bb.MaxDistance = maxDist or 120
-	bb.Parent = parent
-	local row = Instance.new("Frame")
-	row.BackgroundTransparency = 1
-	row.Size = UDim2.fromScale(1, 1)
-	row.Parent = bb
-	local lay = Instance.new("UIListLayout")
-	lay.FillDirection = Enum.FillDirection.Horizontal
-	lay.HorizontalAlignment = Enum.HorizontalAlignment.Center
-	lay.VerticalAlignment = Enum.VerticalAlignment.Center
-	lay.Padding = UDim.new(0, 6)
-	lay.Parent = row
-	local img = Instance.new("ImageLabel")
-	img.BackgroundTransparency = 1
-	img.Size = UDim2.fromOffset(58, 58)
-	img.Image = Config.Icons[icon] or ""
-	img.ScaleType = Enum.ScaleType.Fit
-	img.Parent = row
-	local t = Instance.new("TextLabel")
-	t.BackgroundTransparency = 1
-	t.AutomaticSize = Enum.AutomaticSize.X
-	t.Size = UDim2.fromOffset(0, 48)
-	t.TextSize = 36
-	t.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-	t.TextColor3 = color
-	t.Text = text
-	t.Parent = row
-	local st = Instance.new("UIStroke")
-	st.Thickness = 3.5
-	st.Parent = t
-	return bb
-end
-
-local function wedge(parent: Instance, name: string, size: Vector3, cf: CFrame, color: Color3): WedgePart
-	local w = Instance.new("WedgePart")
-	w.Name = name
-	w.Anchored = true
-	w.Size = size
-	w.CFrame = cf
-	w.Color = color
-	w.Material = Enum.Material.Plastic
-	w.Parent = parent
-	return w
+	return (plot.PrimaryPart :: BasePart).CFrame * CFrame.new(0, 0.5, 0)
 end
 
 function MapBuilder.buildNook(plot: Model, bookLevel: number)
@@ -427,8 +358,7 @@ function MapBuilder.buildNook(plot: Model, bookLevel: number)
 	m.Name = "ReadingNook"
 	local arch = ReadingRig.build(tier, base, m)
 	local c = base * CFrame.new(0, (arch:GetAttribute("FloorY") :: number?) or 1, 0)
-	-- silla: mira al pasillo; el atril con el libro queda delante
-	local dark = acc:Lerp(Color3.new(0, 0, 0), 0.45)
+	local dark = acc:Lerp(BLACK, 0.45)
 	for _, sx in { -1, 1 } do
 		for _, sz in { -1, 1 } do
 			block(m, "ChairLeg", Vector3.new(0.6, 1.2, 0.6), c * CFrame.new(sx * 1.5, 0.6, 1.8 + sz * 1.2), P.woodDark)
@@ -450,7 +380,6 @@ function MapBuilder.buildNook(plot: Model, bookLevel: number)
 	block(m, "ChairBack", Vector3.new(4.2, 3.8, 0.7), c * CFrame.new(0, 3.7, 3.6), acc)
 	block(m, "ChairBackTop", Vector3.new(4.8, 0.7, 1), c * CFrame.new(0, 5.9, 3.6), P.woodDark)
 	block(m, "ChairEmblem", Vector3.new(1.2, 1.2, 0.3), c * CFrame.new(0, 4.2, 3.2) * CFrame.Angles(0, 0, math.rad(45)), P.gold)
-	-- atril con el libro abierto (inclinado hacia el lector)
 	block(m, "LecternFoot", Vector3.new(2.2, 0.4, 2), c * CFrame.new(0, 0.2, -1.4), P.woodDark)
 	block(m, "LecternPost", Vector3.new(0.8, 3, 0.8), c * CFrame.new(0, 1.9, -1.4), P.wood)
 	local top = c * CFrame.new(0, 3.5, -1.4) * CFrame.Angles(math.rad(25), 0, 0)
@@ -459,100 +388,31 @@ function MapBuilder.buildNook(plot: Model, bookLevel: number)
 	block(m, "CoverR", Vector3.new(1.6, 0.25, 2.1), top * CFrame.new(0.82, 0.3, 0) * CFrame.Angles(0, 0, math.rad(6)), dark)
 	local pages = block(m, "Pages", Vector3.new(2.9, 0.2, 1.9), top * CFrame.new(0, 0.48, 0), hex("fff4d8"), { smooth = true, noCollide = true })
 	light(pages, acc, 10, 0.8)
-	local att = Instance.new("Attachment")
-	att.Position = Vector3.new(0, 0.6, 0)
-	att.Parent = pages
-	local pe = Instance.new("ParticleEmitter")
-	pe.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	pe.Rate = 4
-	pe.Lifetime = NumberRange.new(1, 1.6)
-	pe.Speed = NumberRange.new(0.6, 1.2)
-	pe.SpreadAngle = Vector2.new(30, 30)
-	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
-	pe.Color = ColorSequence.new(acc)
-	pe.LightEmission = 0.6
-	pe.Parent = att
-	-- cartel encima del arco
+	local att = new("Attachment", { Position = Vector3.new(0, 0.6, 0) }, pages)
+	new("ParticleEmitter", {
+		Texture = "rbxasset://textures/particles/sparkles_main.dds", Rate = 4, Lifetime = NumberRange.new(1, 1.6),
+		Speed = NumberRange.new(0.6, 1.2), SpreadAngle = Vector2.new(30, 30), LightEmission = 0.6, Color = ColorSequence.new(acc),
+		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) }),
+	}, att)
 	local _, size = arch:GetBoundingBox()
-	local anchor = block(m, "TitleAnchor", Vector3.one * 0.2, base * CFrame.new(0, size.Y + 1, 0), acc, { noCollide = true, transparency = 1, smooth = true })
-	anchor.CanQuery = false
-	iconBillboard(anchor, "book", "LECTURA · " .. info.name:upper(), 1.5, acc:Lerp(Color3.new(1, 1, 1), 0.35), 55)
+	local anchor = invisible(m, "TitleAnchor", (base * CFrame.new(0, size.Y + 1.5, 0)).Position)
+	floating(anchor, "Lectura", acc:Lerp(WHITE, 0.55), 0, 30, 45)
 	m.PrimaryPart = seat
 	m:SetAttribute("Tier", tier)
 	m.Parent = plot
 end
 
 ----------------------------------------------------------------------
--- Tiendas pequeñas del pasillo (mostrador + toldo a rayas + cartel con icono)
-----------------------------------------------------------------------
-local WandModel = require(Shared.WandModel)
-
-local function stall(name: string, title: string, pos: Vector3, face: Vector3, c1: Color3, c2: Color3, icon: string)
-	local m = Instance.new("Model")
-	m.Name = name .. "Stall"
-	local cf = CFrame.lookAt(pos, pos + face) -- -Z = hacia el portal
-	block(m, "Floor", Vector3.new(16, 0.6, 12), cf * CFrame.new(0, 0.3, 0), P.woodDark)
-	block(m, "FloorTop", Vector3.new(15, 0.3, 11), cf * CFrame.new(0, 0.75, 0), P.wood)
-	block(m, "Counter", Vector3.new(13, 3.4, 3), cf * CFrame.new(0, 2.6, -3), P.wood)
-	block(m, "CounterTrim", Vector3.new(13.4, 0.6, 3.2), cf * CFrame.new(0, 1.2, -3.05), P.woodDark)
-	block(m, "CounterTop", Vector3.new(14, 0.6, 3.6), cf * CFrame.new(0, 4.6, -3), c1)
-	for _, sx in { -1, 1 } do
-		for _, sz in { -1, 1 } do
-			block(m, "Post", Vector3.new(1, 9, 1), cf * CFrame.new(sx * 7, 5, sz * 5), P.woodDark)
-		end
-	end
-	for k = 0, 6 do
-		block(m, "Awning", Vector3.new(2.1, 0.6, 13), cf * CFrame.new(-6.3 + k * 2.1, 9.8, 0) * CFrame.Angles(math.rad(-12), 0, 0), if k % 2 == 0 then c1 else c2)
-		block(m, "Scallop", Vector3.new(1.4, 0.8, 0.4), cf * CFrame.new(-6.3 + k * 2.1, 10.6, -6.6), if k % 2 == 0 then c1 else c2)
-	end
-	-- mercancía encima del mostrador
-	local onTop = cf * CFrame.new(0, 4.9, -3)
-	if name == "Sell" then
-		for k, x in { -4.5, -2.5, 3, 5 } do
-			for h = 1, 2 + k % 3 do
-				block(m, "Coin", Vector3.new(0.5, 1.6, 1.6), onTop * CFrame.new(x, h * 0.5 - 0.25, 0) * CFrame.Angles(0, 0, math.rad(90)), P.gold, { shape = Enum.PartType.Cylinder })
-			end
-		end
-		for k = 0, 2 do
-			block(m, "Cash", Vector3.new(2, 0.5, 1.2), onTop * CFrame.new(0, 0.25 + k * 0.5, 0) * CFrame.Angles(0, math.rad(k * 12), 0), hex("4cc94a"))
-		end
-	else
-		for k, idx in { 3, 5, 7 } do
-			local w = WandModel.build(idx, 0.16, onTop * CFrame.new((k - 2) * 3.6, 0.4, 0) * CFrame.Angles(0, math.rad(30), 0))
-			w.Parent = m
-			block(m, "Stand", Vector3.new(1.4, 0.4, 1.4), onTop * CFrame.new((k - 2) * 3.6, 0.2, 0), P.woodDark)
-		end
-	end
-	local sign = block(m, "Sign", Vector3.new(12, 3, 0.6), cf * CFrame.new(0, 12.2, -6.4), c1)
-	block(m, "SignTrim", Vector3.new(12.6, 3.6, 0.4), cf * CFrame.new(0, 12.2, -6.1), P.woodDark)
-	iconBillboard(sign, icon, title, 2.6, Color3.new(1, 1, 1), 160)
-	m:SetAttribute("Stall", name)
-	m.PrimaryPart = m:FindFirstChild("Counter") :: BasePart
-	m.Parent = map
-end
-
-----------------------------------------------------------------------
--- Carteles de mejora de cada recinto: FUERA, en el pasillo, junto a la entrada (el de lectura
--- al lado de la máquina). Marco y estrellas cambian con el nivel.
+-- Carteles de mejora: un poste y una pizarra oscura limpia (título, nivel y precio)
 ----------------------------------------------------------------------
 MapBuilder.SignLocal = {
-	book = CFrame.new(32, 0, -PLOT_D / 2 - 4),
-	incubator = CFrame.new(-15, 0, -PLOT_D / 2 - 4),
-	warmth = CFrame.new(-22.5, 0, -PLOT_D / 2 - 4),
-	pedestal = CFrame.new(-30, 0, -PLOT_D / 2 - 4),
+	book = CFrame.new(31, 0, -PLOT_D / 2 - 3),
+	incubator = CFrame.new(-16, 0, -PLOT_D / 2 - 3),
+	warmth = CFrame.new(-23.5, 0, -PLOT_D / 2 - 3),
+	pedestal = CFrame.new(-31, 0, -PLOT_D / 2 - 3),
 }
-local SIGN_INFO = {
-	book = { name = "LECTURA", icon = "book" },
-	incubator = { name = "HUEVOS", icon = "egg" },
-	warmth = { name = "CALOR", icon = "fire" },
-	pedestal = { name = "PRADO", icon = "leaf" },
-}
-local SIGN_TIERS = { hex("5fcf4a"), hex("b9b4d8"), hex("3ef0c0"), hex("ffc800"), hex("ff6ad5"), hex("ff5a1f") }
-
-function MapBuilder.signTier(key: string, level: number): number
-	local max = (Config.Upgrades[key] and Config.Upgrades[key].maxLevel) or 25
-	return math.clamp(math.floor(level / max * 5) + 1, 1, 6)
-end
+local SIGN_NAMES = { book = "Lectura", incubator = "Huevos", warmth = "Calor", pedestal = "Prado" }
+local SIGN_ICONS = { book = "book", incubator = "egg", warmth = "fire", pedestal = "leaf" }
 
 function MapBuilder.buildSign(plot: Model, key: string, level: number)
 	local name = "Sign_" .. key
@@ -560,92 +420,32 @@ function MapBuilder.buildSign(plot: Model, key: string, level: number)
 	if old then
 		old:Destroy()
 	end
-	local tier = MapBuilder.signTier(key, level)
-	local acc = SIGN_TIERS[tier]
 	local base = plotGround(plot) * MapBuilder.SignLocal[key] -- -Z = hacia el pasillo
 	local m = Instance.new("Model")
 	m.Name = name
-	-- pedestal de piedra en dos escalones
-	block(m, "Plinth", Vector3.new(6.6, 0.8, 3.2), base * CFrame.new(0, 0.4, 0), P.stoneDark)
-	block(m, "PlinthTop", Vector3.new(6, 0.5, 2.6), base * CFrame.new(0, 1.05, 0), P.stone)
-	-- postes con remate dorado
-	for _, sx in { -1, 1 } do
-		block(m, "Post", Vector3.new(0.9, 8, 0.9), base * CFrame.new(sx * 2.9, 5.3, 0.4), P.woodDark)
-		block(m, "PostCap", Vector3.new(1.3, 0.5, 1.3), base * CFrame.new(sx * 2.9, 9.55, 0.4), P.gold)
-	end
-	-- tablero con marco del color del nivel
-	local board = block(m, "Board", Vector3.new(5, 4.8, 0.4), base * CFrame.new(0, 5.7, 0), hex("fff6e0"), { smooth = true })
-	block(m, "FrameT", Vector3.new(5.8, 0.6, 0.8), base * CFrame.new(0, 8.4, 0), acc)
-	block(m, "FrameB", Vector3.new(5.8, 0.6, 0.8), base * CFrame.new(0, 3, 0), acc)
-	for _, sx in { -1, 1 } do
-		block(m, "FrameS", Vector3.new(0.5, 4.8, 0.8), base * CFrame.new(sx * 2.65, 5.7, 0), acc)
-	end
-	-- tejadito a dos aguas
-	local roofCol = acc:Lerp(Color3.new(0, 0, 0), 0.35)
-	wedge(m, "RoofF", Vector3.new(7, 1.2, 1.3), base * CFrame.new(0, 9.4, -0.65), roofCol)
-	wedge(m, "RoofB", Vector3.new(7, 1.2, 1.3), base * CFrame.new(0, 9.4, 0.65) * CFrame.Angles(0, math.pi, 0), roofCol)
-	block(m, "Ridge", Vector3.new(7.2, 0.35, 0.45), base * CFrame.new(0, 10.1, 0), P.gold)
-	-- una estrella por nivel de aspecto
-	for k = 1, tier do
-		block(m, "Star", Vector3.new(0.45, 0.45, 0.2), base * CFrame.new((k - (tier + 1) / 2) * 0.75, 8.4, -0.45), hex("fff2a0"), { neon = true, noCollide = true })
-	end
-	local sg = Instance.new("SurfaceGui")
-	sg.Name = "Gui"
-	sg.Face = Enum.NormalId.Front
-	sg.CanvasSize = Vector2.new(250, 240)
-	sg.LightInfluence = 0
-	sg.Parent = board
-	local icon = Instance.new("ImageLabel")
-	icon.BackgroundTransparency = 1
-	icon.AnchorPoint = Vector2.new(0.5, 0)
-	icon.Position = UDim2.new(0.5, 0, 0, 6)
-	icon.Size = UDim2.fromOffset(92, 92)
-	icon.Image = Config.Icons[SIGN_INFO[key].icon]
-	icon.Parent = sg
-	local function line(txt: string, y: number, h: number, col: Color3, strokeCol: Color3?)
-		local t = Instance.new("TextLabel")
-		t.Size = UDim2.new(1, -10, 0, h)
-		t.Position = UDim2.fromOffset(5, y)
-		t.BackgroundTransparency = 1
-		t.TextScaled = true
-		t.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-		t.TextColor3 = col
-		t.Text = txt
-		t.Parent = sg
-		if strokeCol then
-			local st = Instance.new("UIStroke")
-			st.Thickness = 2
-			st.Color = strokeCol
-			st.Parent = t
-		end
-		return t
-	end
-	line(SIGN_INFO[key].name, 100, 44, hex("4a2a10"))
-	line("Nivel " .. level, 146, 34, acc:Lerp(Color3.new(0, 0, 0), 0.4))
-	local pill = Instance.new("Frame")
-	pill.AnchorPoint = Vector2.new(0.5, 0)
-	pill.Position = UDim2.new(0.5, 0, 0, 186)
-	pill.Size = UDim2.fromOffset(170, 44)
-	pill.BackgroundColor3 = hex("4cc94a")
-	pill.Parent = sg
-	local pc = Instance.new("UICorner")
-	pc.CornerRadius = UDim.new(0, 12)
-	pc.Parent = pill
-	local ps = Instance.new("UIStroke")
-	ps.Thickness = 3
-	ps.Color = hex("1f6b1f")
-	ps.Parent = pill
-	local pt = Instance.new("TextLabel")
-	pt.BackgroundTransparency = 1
-	pt.Size = UDim2.fromScale(1, 1)
-	pt.TextScaled = true
-	pt.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-	pt.TextColor3 = Color3.new(1, 1, 1)
-	pt.Text = "MEJORAR"
-	pt.Parent = pill
-	local pst = Instance.new("UIStroke")
-	pst.Thickness = 2
-	pst.Parent = pt
+	block(m, "Foot", Vector3.new(2.4, 0.5, 2), base * CFrame.new(0, 0.25, 0), P.slate)
+	block(m, "Post", Vector3.new(1, 2.4, 1), base * CFrame.new(0, 1.7, 0), P.slateHi)
+	-- pizarra con las esquinas recortadas (dos piezas cruzadas) y canto de color
+	block(m, "Slab", Vector3.new(6.6, 4.2, 0.8), base * CFrame.new(0, 5, 0), P.slate)
+	block(m, "SlabV", Vector3.new(5.8, 5, 0.8), base * CFrame.new(0, 5, 0), P.slate)
+	block(m, "Rim", Vector3.new(5.8, 0.4, 1), base * CFrame.new(0, 7.6, 0), P.slateHi)
+	local board = block(m, "Board", Vector3.new(6.2, 4.6, 0.1), base * CFrame.new(0, 5, -0.46), P.slate, { smooth = true, transparency = 1 })
+	local sg = new("SurfaceGui", { Name = "Gui", Face = Enum.NormalId.Front, CanvasSize = Vector2.new(310, 230), LightInfluence = 0 }, board)
+	local u = Config.Upgrades[key]
+	local maxed = level >= u.maxLevel
+	new("ImageLabel", { BackgroundTransparency = 1, Image = Config.Icons[SIGN_ICONS[key]], Size = UDim2.fromOffset(54, 54), Position = UDim2.fromOffset(14, 12), ScaleType = Enum.ScaleType.Fit }, sg)
+	textLabel(sg, { Text = SIGN_NAMES[key], Size = UDim2.fromOffset(222, 50), Position = UDim2.fromOffset(76, 14), TextXAlignment = Enum.TextXAlignment.Left }, 3)
+	textLabel(sg, {
+		Name = "Level", Text = if maxed then "Nivel máximo" else "Nivel " .. level .. "  ›  " .. (level + 1),
+		Size = UDim2.fromOffset(286, 42), Position = UDim2.fromOffset(12, 84), TextColor3 = hex("7dff6a"),
+	}, 3)
+	local price = new("Frame", { Name = "Price", Size = UDim2.fromOffset(270, 66), Position = UDim2.fromOffset(20, 146), BackgroundColor3 = if maxed then hex("5a6088") else hex("2fbf5a") }, sg)
+	new("UICorner", { CornerRadius = UDim.new(0, 12) }, price)
+	new("UIStroke", { Thickness = 4, Color = hex("101322") }, price)
+	textLabel(price, {
+		Text = if maxed then "MÁXIMO" else "$" .. Config.formatNumber(Config.upgradeCost(key, level)),
+		Size = UDim2.new(1, -20, 1, -16), Position = UDim2.fromOffset(10, 8),
+	}, 3)
 	board:SetAttribute("Upgrade", key)
 	m:SetAttribute("Upgrade", key)
 	m.PrimaryPart = board
@@ -658,71 +458,64 @@ function MapBuilder.buildSigns(plot: Model, levels: { [string]: number })
 	end
 end
 
+----------------------------------------------------------------------
+-- Recintos (coordenadas locales: -Z = entrada al pasillo). Dentro no hay nada.
+----------------------------------------------------------------------
+local GATE = 12 -- medio ancho de la entrada
+
 local function buildPlot(index: number, cf: CFrame): Model
 	local m = Instance.new("Model")
 	m.Name = "Plot" .. index
-	-- suelo liso de un color (dentro no hay nada: ahí van tus huevos y tus criaturas)
-	local floor = block(m, "Floor", Vector3.new(PLOT_W, 1, PLOT_D), cf * CFrame.new(0, 0.5, 0), P.grassA)
+	-- suelo invisible (solo para saber dónde está el recinto): lo que se ve es el suelo común
+	local floor = block(m, "Floor", Vector3.new(PLOT_W, 1, PLOT_D), cf * CFrame.new(0, GY - 0.5, 0), P.grass, { noCollide = true, transparency = 1, smooth = true })
 	m.PrimaryPart = floor
-	m:SetAttribute("Meadow", Vector3.new(0, 0, 0))
-
-	-- Valla de madera: postes cada ~6 studs, dos travesaños, postes gordos con remate en las esquinas
+	local col = PLOT_COLORS[(index - 1) % #PLOT_COLORS + 1]
+	local postCol = col:Lerp(BLACK, 0.3)
+	local function post(pt: Vector3, big: boolean)
+		local h = if big then 5.2 else 4.2
+		local w = if big then 1.8 else 1.2
+		block(m, "Post", Vector3.new(w, h, w), cf * CFrame.new(pt + Vector3.new(0, GY + h / 2, 0)), postCol)
+		block(m, "Knob", Vector3.new(w + 0.5, 0.5, w + 0.5), cf * CFrame.new(pt + Vector3.new(0, GY + h + 0.25, 0)), col)
+		block(m, "KnobTip", Vector3.new(w * 0.55, 0.5, w * 0.55), cf * CFrame.new(pt + Vector3.new(0, GY + h + 0.75, 0)), col:Lerp(WHITE, 0.4))
+	end
 	local function fence(a: Vector3, b: Vector3)
 		local len = (b - a).Magnitude
-		local n = math.max(1, math.floor(len / 6))
+		local n = math.max(1, math.floor(len / 9 + 0.5))
 		local dir = (b - a).Unit
 		for k = 0, n do
-			local pt = a + dir * (len * k / n)
-			local corner = k == 0 or k == n
-			local ph = if corner then 6.4 else 5
-			local w = if corner then 1.8 else 1.2
-			block(m, "Post", Vector3.new(w, ph, w), cf * CFrame.new(pt + Vector3.new(0, 1 + ph / 2, 0)), P.woodDark)
-			if corner then
-				block(m, "PostCap", Vector3.new(w + 0.6, 0.6, w + 0.6), cf * CFrame.new(pt + Vector3.new(0, 1 + ph + 0.3, 0)), P.wood)
-			end
+			post(a + dir * (len * k / n), k == 0 or k == n)
 		end
 		local mid = (a + b) / 2
-		for _, y in { 2.6, 4.6 } do
-			block(m, "Rail", Vector3.new(0.6, 0.9, len), cf * CFrame.lookAt(mid + Vector3.new(0, y, 0), b + Vector3.new(0, y, 0)), P.wood)
+		local rail = function(y: number, h: number, c: Color3)
+			block(m, "Rail", Vector3.new(0.5, h, len), cf * CFrame.lookAt(mid + Vector3.new(0, GY + y, 0), b + Vector3.new(0, GY + y, 0)), c)
+		end
+		rail(3.4, 0.9, col)
+		rail(1.7, 0.5, col:Lerp(WHITE, 0.35))
+		-- barrotes cortos entre los dos travesaños
+		for k = 1, math.floor(len / 3) - 1 do
+			local pt = a + dir * (k * len / math.floor(len / 3))
+			block(m, "Picket", Vector3.new(0.4, 1.3, 0.4), cf * CFrame.new(pt + Vector3.new(0, GY + 2.5, 0)), col:Lerp(WHITE, 0.35), { noCollide = true })
 		end
 	end
 	local hx, hz = PLOT_W / 2 - 1, PLOT_D / 2 - 1
 	fence(Vector3.new(-hx, 0, hz), Vector3.new(hx, 0, hz))
 	fence(Vector3.new(-hx, 0, -hz), Vector3.new(-hx, 0, hz))
 	fence(Vector3.new(hx, 0, -hz), Vector3.new(hx, 0, hz))
-	fence(Vector3.new(-hx, 0, -hz), Vector3.new(-10.5, 0, -hz))
-	fence(Vector3.new(10.5, 0, -hz), Vector3.new(hx, 0, -hz))
+	fence(Vector3.new(-hx, 0, -hz), Vector3.new(-GATE, 0, -hz))
+	fence(Vector3.new(GATE, 0, -hz), Vector3.new(hx, 0, -hz))
 
-	-- Arco de entrada con cartel del dueño
-	for _, x in { -9, 9 } do
-		block(m, "GatePost", Vector3.new(2.4, 16, 2.4), cf * CFrame.new(x, 9, -PLOT_D / 2 + 1), P.woodDark)
-	end
-	block(m, "GateBeam", Vector3.new(22, 2, 3), cf * CFrame.new(0, 17.5, -PLOT_D / 2 + 1), P.red)
-	local sign = block(m, "Sign", Vector3.new(16, 4.4, 0.8), cf * CFrame.new(0, 14, -PLOT_D / 2 + 0.2), hex("fff6d0"), { smooth = true })
-	local sg = Instance.new("SurfaceGui")
-	sg.Name = "OwnerGui"
-	sg.Face = Enum.NormalId.Front
-	sg.CanvasSize = Vector2.new(400, 110)
-	sg.Parent = sign
-	local owner = Instance.new("TextLabel")
-	owner.Name = "Owner"
-	owner.Size = UDim2.fromScale(1, 1)
-	owner.BackgroundTransparency = 1
-	owner.Text = "Recinto libre"
-	owner.TextScaled = true
-	owner.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-	owner.TextColor3 = hex("8a00f0")
-	owner.Parent = sg
+	-- marca del dueño: su cara y su nombre flotando sobre la entrada
+	local anchor = invisible(m, "OwnerAnchor", (cf * CFrame.new(0, GY + 13, -hz)).Position)
+	local bb = new("BillboardGui", { Name = "OwnerGui", Size = UDim2.fromOffset(150, 110), MaxDistance = 260, LightInfluence = 0, Enabled = false }, anchor)
+	local face = new("ImageLabel", { Name = "Face", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(78, 78), BackgroundColor3 = col }, bb)
+	new("UICorner", { CornerRadius = UDim.new(1, 0) }, face)
+	new("UIStroke", { Thickness = 4, Color = hex("101322") }, face)
+	textLabel(bb, { Name = "Owner", Text = "", Position = UDim2.new(0, 0, 0, 82), Size = UDim2.new(1, 0, 0, 26) }, 2.5)
 
-	local eggs = Instance.new("Folder")
-	eggs.Name = "Eggs"
-	eggs.Parent = m
-	local display = Instance.new("Folder")
-	display.Name = "Display"
-	display.Parent = m
+	new("Folder", { Name = "Eggs" }, m)
+	new("Folder", { Name = "Display" }, m)
 
-	-- Punto de aparición: en la entrada, mirando al pasillo
-	local spawn = block(m, "SpawnPoint", Vector3.new(4, 1, 4), cf * CFrame.new(0, 1.5, -PLOT_D / 2 + 6), P.gold, { noCollide = true, transparency = 1, smooth = true })
+	local spawn = block(m, "SpawnPoint", Vector3.new(4, 1, 4), cf * CFrame.new(0, GY + 0.5, -PLOT_D / 2 + 8), P.gold, { noCollide = true, transparency = 1, smooth = true })
 	spawn.CanQuery = false
 	spawn.CanTouch = false
 
@@ -730,12 +523,166 @@ local function buildPlot(index: number, cf: CFrame): Model
 	return m
 end
 
+-- Pone (o quita) al dueño sobre la entrada del recinto
+function MapBuilder.setOwner(plot: Model, player: Player?)
+	local anchor = plot:FindFirstChild("OwnerAnchor")
+	local bb = anchor and anchor:FindFirstChild("OwnerGui") :: BillboardGui?
+	if not bb then
+		return
+	end
+	bb.Enabled = player ~= nil
+	if player then
+		(bb:FindFirstChild("Owner") :: TextLabel).Text = player.DisplayName
+		local face = bb:FindFirstChild("Face") :: ImageLabel
+		task.spawn(function()
+			local ok, img = pcall(function()
+				return Players:GetUserThumbnailAsync(math.max(1, player.UserId), Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+			end)
+			if ok then
+				face.Image = img
+			end
+		end)
+	end
+end
+
+----------------------------------------------------------------------
+-- Tiendas junto a la línea: puesto con toldo, círculo en el suelo y nombre flotando
+----------------------------------------------------------------------
+local function floorCircle(parent: Instance, pos: Vector3, r: number, color: Color3)
+	local n = 28
+	for k = 1, n do
+		local a = k / n * math.pi * 2
+		local p = block(parent, "Circle", Vector3.new(0.6, 0.12, 2 * math.pi * r / n * 0.8), CFrame.new(pos + Vector3.new(math.cos(a) * r, 0.06, math.sin(a) * r)) * CFrame.Angles(0, -a, 0), color, { neon = true, noCollide = true })
+		p.CanQuery = false
+	end
+end
+
+local function stall(name: string, title: string, pos: Vector3, accent: Color3, titleColor: Color3)
+	local m = Instance.new("Model")
+	m.Name = name .. "Stall"
+	local cf = CFrame.lookAt(pos, pos + Vector3.new(0, 0, 1)) -- -Z local = hacia los recintos
+	block(m, "Floor", Vector3.new(15, 0.6, 11), cf * CFrame.new(0, 0.3, 0), P.woodDark)
+	block(m, "Counter", Vector3.new(12, 3.2, 3), cf * CFrame.new(0, 2.2, -2.6), P.wood)
+	block(m, "CounterTrim", Vector3.new(12.4, 0.5, 3.2), cf * CFrame.new(0, 1.1, -2.65), P.woodDark)
+	block(m, "CounterTop", Vector3.new(13, 0.5, 3.6), cf * CFrame.new(0, 4.05, -2.6), accent)
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			block(m, "Post", Vector3.new(0.9, 9, 0.9), cf * CFrame.new(sx * 6.4, 4.8, sz * 4.2), P.woodDark)
+		end
+	end
+	for k = 0, 6 do
+		local col = if k % 2 == 0 then accent else P.white
+		block(m, "Awning", Vector3.new(2, 0.5, 11), cf * CFrame.new(-6 + k * 2, 9.6, -0.2) * CFrame.Angles(math.rad(-14), 0, 0), col)
+		block(m, "Scallop", Vector3.new(1.5, 0.9, 0.4), cf * CFrame.new(-6 + k * 2, 8, -5.7), col)
+	end
+	local onTop = cf * CFrame.new(0, 4.3, -2.6)
+	if name == "Sell" then
+		for k, x in { -4.2, -2.4, 2.6, 4.4 } do
+			for h = 1, 2 + k % 3 do
+				block(m, "Coin", Vector3.new(0.45, 1.5, 1.5), onTop * CFrame.new(x, h * 0.45 - 0.2, 0) * CFrame.Angles(0, 0, math.rad(90)), P.gold, { shape = Enum.PartType.Cylinder })
+			end
+		end
+		for k = 0, 2 do
+			block(m, "Cash", Vector3.new(2, 0.5, 1.2), onTop * CFrame.new(0, 0.25 + k * 0.5, 0) * CFrame.Angles(0, math.rad(k * 12), 0), hex("4cc94a"))
+		end
+	else
+		for k, idx in { 3, 6, 8 } do
+			local w = WandModel.build(idx, 0.16, onTop * CFrame.new((k - 2) * 3.4, 0.4, 0) * CFrame.Angles(0, math.rad(30), 0))
+			w.Parent = m
+			block(m, "Stand", Vector3.new(1.4, 0.4, 1.4), onTop * CFrame.new((k - 2) * 3.4, 0.2, 0), P.woodDark)
+		end
+	end
+	local anchor = invisible(m, "TitleAnchor", (cf * CFrame.new(0, 12.6, -2)).Position)
+	floating(anchor, title, titleColor, 0, 46, 190)
+	floorCircle(m, pos, 11, accent:Lerp(WHITE, 0.2))
+	m:SetAttribute("Stall", name)
+	m.PrimaryPart = m:FindFirstChild("Counter") :: BasePart
+	m.Parent = map
+end
+
+-- La ruleta de premios, de pie junto a las tiendas
+local function wheelStand(pos: Vector3)
+	local m = Instance.new("Model")
+	m.Name = "WheelStall"
+	local cf = CFrame.new(pos)
+	block(m, "Counter", Vector3.new(9, 1.2, 5), cf * CFrame.new(0, 0.6, 0), P.slate)
+	for _, sx in { -1, 1 } do
+		block(m, "Leg", Vector3.new(1, 9, 1), cf * CFrame.new(sx * 3.6, 5, -0.6), P.slateHi)
+	end
+	local colors = { hex("3f8cff"), hex("e5568f"), hex("3f8cff"), hex("e5568f"), hex("3f8cff"), hex("e5568f"), hex("3f8cff"), P.gold }
+	local R, c = 6, cf * CFrame.new(0, 9.4, 0)
+	local S = 1
+	for gx = -7, 7 do
+		for gy = -7, 7 do
+			local x, y = gx * S, gy * S
+			local d = math.sqrt(x * x + y * y)
+			if d <= R - 0.6 then
+				local seg = math.floor(((math.atan2(y, x) + math.pi) / (math.pi * 2)) * 8) % 8 + 1
+				block(m, "Wheel", Vector3.new(S, S, 0.8), c * CFrame.new(x, y, 0), if d < 1.4 then P.white else colors[seg])
+			elseif d <= R + 0.8 then
+				block(m, "WheelRim", Vector3.new(S, S, 1.2), c * CFrame.new(x, y, 0), P.gold)
+			end
+		end
+	end
+	block(m, "Pointer", Vector3.new(1.4, 1.8, 1.4), c * CFrame.new(0, R + 1.4, 0.4), P.red)
+	local anchor = invisible(m, "TitleAnchor", (cf * CFrame.new(0, 18.4, 0)).Position)
+	floating(anchor, "RULETA", hex("ffe14a"), 0, 46, 190)
+	floorCircle(m, pos, 8, P.gold)
+	m:SetAttribute("Stall", "Wheel")
+	m.PrimaryPart = m:FindFirstChild("Counter") :: BasePart
+	m.Parent = map
+end
+
+----------------------------------------------------------------------
+-- Cielo y luz
+----------------------------------------------------------------------
+local function buildSky()
+	Lighting.ClockTime = 14.6
+	Lighting.GeographicLatitude = 30
+	Lighting.Brightness = 2.4
+	Lighting.Ambient = hex("7c82a0")
+	Lighting.OutdoorAmbient = hex("a2acc8")
+	Lighting.ColorShift_Top = hex("fff1d6")
+	Lighting.EnvironmentDiffuseScale = 0.8
+	Lighting.EnvironmentSpecularScale = 0.25
+	Lighting.GlobalShadows = true
+	local sky = Lighting:FindFirstChildOfClass("Sky") or new("Sky", {}, Lighting)
+	;(sky :: Sky).SunAngularSize = 12
+	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds") or new("Clouds", {}, workspace.Terrain)
+	;(clouds :: Clouds).Cover = 0.7
+	;(clouds :: Clouds).Density = 0.72
+	;(clouds :: Clouds).Color = WHITE
+	local atm = (Lighting:FindFirstChildOfClass("Atmosphere") or new("Atmosphere", {}, Lighting)) :: Atmosphere
+	atm.Density = 0.26
+	atm.Offset = 0.15
+	atm.Color = hex("c4e4ff")
+	atm.Decay = hex("78aefc")
+	atm.Glare = 0.2
+	atm.Haze = 1
+	for _, e in Lighting:GetChildren() do
+		if e:IsA("DepthOfFieldEffect") or (e:IsA("BloomEffect") and e.Name ~= "MagicBloom") then
+			e.Enabled = false
+		end
+	end
+	local rays = Lighting:FindFirstChildOfClass("SunRaysEffect")
+	if rays then
+		rays.Intensity = 0.03
+	end
+	local bloom = (Lighting:FindFirstChild("MagicBloom") or new("BloomEffect", { Name = "MagicBloom" }, Lighting)) :: BloomEffect
+	bloom.Intensity = 0.12
+	bloom.Size = 18
+	bloom.Threshold = 3
+	local cc = (Lighting:FindFirstChild("Vivid") or new("ColorCorrectionEffect", { Name = "Vivid" }, Lighting)) :: ColorCorrectionEffect
+	cc.Saturation = 0.08
+	cc.Contrast = 0.04
+end
+
 function MapBuilder.build(): { plots: { Model }, portal: Model }
 	local old = workspace:FindFirstChild("Map")
 	if old then
 		old:Destroy()
 	end
-	-- la base gris de la plantilla de Roblox está a la misma altura que el césped (parpadea)
+	-- la base gris de la plantilla de Roblox parpadea con el suelo
 	for _, name in { "Baseplate", "SpawnLocation" } do
 		local o = workspace:FindFirstChild(name)
 		if o then
@@ -747,14 +694,16 @@ function MapBuilder.build(): { plots: { Model }, portal: Model }
 	map.Parent = workspace
 
 	buildGround()
+	buildCastLine()
+	buildPassage()
 	local portal = buildPortal()
-	-- tiendas: mirando al portal
-	for _, pos in MapBuilder.Stalls.Sell do
-		stall("Sell", "VENDER", pos, Vector3.new(0, 0, -math.sign(pos.Z)), P.red, P.white, "sell")
+	for _, pos in L.stalls.Sell do
+		stall("Sell", "VENDER", pos, P.red, hex("ff7ab8"))
 	end
-	for _, pos in MapBuilder.Stalls.Wand do
-		stall("Wand", "VARITAS", pos, Vector3.new(0, 0, -math.sign(pos.Z)), hex("8a3cff"), P.white, "portal")
+	for _, pos in L.stalls.Wand do
+		stall("Wand", "VARITAS", pos, hex("8a3cff"), hex("d9b8ff"))
 	end
+	wheelStand(L.wheel)
 
 	local plotsFolder = Instance.new("Folder")
 	plotsFolder.Name = "Plots"
@@ -762,9 +711,9 @@ function MapBuilder.build(): { plots: { Model }, portal: Model }
 	local plots = {}
 	local i = 0
 	for _, side in { -1, 1 } do
-		for _, z in PLOT_Z do
+		for _, z in L.plotZ do
 			i += 1
-			local center = Vector3.new(side * (CORRIDOR_W / 2 + PLOT_D / 2), 0, z)
+			local center = Vector3.new(side * (L.avenueW / 2 + PLOT_D / 2), 0, z)
 			local cf = CFrame.lookAt(center, Vector3.new(0, 0, z)) -- -Z local mira al pasillo
 			local plot = buildPlot(i, cf)
 			plot.Parent = plotsFolder
@@ -772,90 +721,13 @@ function MapBuilder.build(): { plots: { Model }, portal: Model }
 		end
 	end
 
-	-- Spawn neutro en la entrada sur (el jugador se lleva luego a su recinto)
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "Spawn"
-	spawn.Anchored = true
-	spawn.Size = Vector3.new(12, 1, 12)
-	spawn.CFrame = CFrame.new(0, 1.5, LENGTH / 2 - 20)
-	spawn.Transparency = 1
-	spawn.CanCollide = false
-	spawn.Neutral = true
-	spawn.Duration = 0
-	spawn.Parent = map
+	-- aparición neutra al sur (luego cada jugador va a su recinto)
+	new("SpawnLocation", {
+		Name = "Spawn", Anchored = true, Size = Vector3.new(12, 1, 12), CFrame = CFrame.new(0, GY + 0.4, L.southZ - 16),
+		Transparency = 1, CanCollide = false, Neutral = true, Duration = 0,
+	}, map)
 
-	-- Iluminación y cielo: tarde soleada con nubes de verdad (Terrain.Clouds), sol cálido y
-	-- un azul limpio que se aclara hacia el horizonte (Atmosphere)
-	Lighting.ClockTime = 15.2
-	Lighting.GeographicLatitude = 30
-	Lighting.Brightness = 2.6
-	Lighting.Ambient = hex("7a7f9a")
-	Lighting.OutdoorAmbient = hex("9aa4c4")
-	Lighting.ColorShift_Top = hex("fff1d6")
-	Lighting.EnvironmentDiffuseScale = 0.8
-	Lighting.EnvironmentSpecularScale = 0.3
-	Lighting.GlobalShadows = true
-	local sky = Lighting:FindFirstChildOfClass("Sky")
-	if not sky then
-		sky = Instance.new("Sky")
-		;(sky :: Sky).Parent = Lighting
-	end
-	;(sky :: Sky).SunAngularSize = 14
-	;(sky :: Sky).MoonAngularSize = 8
-	;(sky :: Sky).StarCount = 1500
-	;(sky :: Sky).CelestialBodiesShown = true
-	local clouds = workspace.Terrain:FindFirstChildOfClass("Clouds")
-	if not clouds then
-		clouds = Instance.new("Clouds")
-		;(clouds :: Clouds).Parent = workspace.Terrain
-	end
-	;(clouds :: Clouds).Cover = 0.62
-	;(clouds :: Clouds).Density = 0.55
-	;(clouds :: Clouds).Color = hex("ffffff")
-	local atm = Lighting:FindFirstChildOfClass("Atmosphere")
-	if not atm then
-		atm = Instance.new("Atmosphere")
-		atm.Parent = Lighting
-	end
-	local a = atm :: Atmosphere
-	a.Density = 0.28
-	a.Offset = 0.12
-	a.Color = hex("bfe2ff")
-	a.Decay = hex("6fa8ff")
-	a.Glare = 0.35
-	a.Haze = 1.2
-	for _, e in Lighting:GetChildren() do
-		if e:IsA("DepthOfFieldEffect") then
-			e.Enabled = false
-		end
-	end
-	local rays = Lighting:FindFirstChildOfClass("SunRaysEffect")
-	if rays then
-		rays.Intensity = 0.04
-		rays.Spread = 0.6
-	end
-	for _, e in Lighting:GetChildren() do
-		if e:IsA("BloomEffect") and e.Name ~= "MagicBloom" then
-			e.Enabled = false -- el bloom de la plantilla satura demasiado
-		end
-	end
-	local bloom = Lighting:FindFirstChild("MagicBloom") :: BloomEffect?
-	if not bloom then
-		bloom = Instance.new("BloomEffect")
-		;(bloom :: BloomEffect).Name = "MagicBloom"
-		;(bloom :: BloomEffect).Parent = Lighting
-	end
-	;(bloom :: BloomEffect).Intensity = 0.12
-	;(bloom :: BloomEffect).Size = 18
-	;(bloom :: BloomEffect).Threshold = 3
-	local cc = Lighting:FindFirstChild("Vivid") :: ColorCorrectionEffect?
-	if not cc then
-		cc = Instance.new("ColorCorrectionEffect")
-		;(cc :: ColorCorrectionEffect).Name = "Vivid"
-		;(cc :: ColorCorrectionEffect).Parent = Lighting
-	end
-	;(cc :: ColorCorrectionEffect).Saturation = 0.1
-	;(cc :: ColorCorrectionEffect).Contrast = 0.05
+	buildSky()
 
 	for _, plot in plots do
 		MapBuilder.buildNook(plot, 0)

@@ -7,6 +7,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local CollectionService = game:GetService("CollectionService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
@@ -519,8 +520,9 @@ local function setupPortalFx()
 	local magic, cyan, gold = Color3.fromHex("d000ff"), Color3.fromHex("00e5ff"), Color3.fromHex("ffc800")
 	-- anillos en el plano del portal (XY)
 	local rings = {}
-	for k, spec in { { 11.4, 1.6, magic, 0.5 }, { 9, 0.9, cyan, -0.8 }, { 6.2, 1.2, magic, 1.2 }, { 3.4, 0.7, Color3.new(1, 1, 1), -1.8 } } do
-		local r = Fx.ring(folder, CFrame.new(c) * CFrame.Angles(math.rad(90), 0, 0), spec[1], spec[2], spec[3], { texSpeed = 2 + k })
+	local R = Config.Layout.portalRadius
+	for k, spec in { { R - 2, 1.4, magic, 0.5 }, { R * 0.7, 0.8, cyan, -0.8 }, { R * 0.45, 1, magic, 1.2 }, { R * 0.22, 0.7, Color3.new(1, 1, 1), -1.8 } } do
+		local r = Fx.ring(folder, CFrame.new(c + Vector3.new(0, 0, 1.6)) * CFrame.Angles(math.rad(90), 0, 0), spec[1], spec[2], spec[3], { texSpeed = 2 + k })
 		table.insert(rings, { a = r, speed = spec[4], base = spec[1] })
 	end
 	-- remolino: partículas que caen hacia el centro del portal
@@ -532,13 +534,6 @@ local function setupPortalFx()
 		Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.9), NumberSequenceKeypoint.new(1, 0.1) }),
 		Color = ColorSequence.new(cyan, magic), RotSpeed = NumberRange.new(-120, 120),
 	}, swirlA)
-	-- haces de luz que suben de los obeliscos
-	for _, p in portal:GetChildren() do
-		if p.Name == "ObeliskCap" and p:IsA("BasePart") then
-			local _, bm = Fx.line(folder, p.Position, p.Position + Vector3.new(0, 60, 0), 3, magic, { transparency = 0.5, texSpeed = -2, width1 = 0.5 })
-			bm.Transparency = NumberSequence.new(0.4, 1)
-		end
-	end
 	-- piedras flotantes que orbitan alrededor del arco
 	local stones = {}
 	for k = 1, 10 do
@@ -547,7 +542,7 @@ local function setupPortalFx()
 			Size = Vector3.new(1.6, 1.6, 1.6) * (0.7 + (k % 3) * 0.3), Color = if k % 3 == 0 then gold elseif k % 2 == 0 then magic else cyan,
 			Material = Enum.Material.Neon,
 		}, folder)
-		table.insert(stones, { p = st, a = k / 10 * math.pi * 2, r = 19 + (k % 2) * 3, sp = 0.35 + (k % 4) * 0.05 })
+		table.insert(stones, { p = st, a = k / 10 * math.pi * 2, r = R + 7.5 + (k % 2) * 2, sp = 0.35 + (k % 4) * 0.05 })
 	end
 	RunService.RenderStepped:Connect(function()
 		local t = os.clock()
@@ -557,7 +552,7 @@ local function setupPortalFx()
 		end
 		local pulse = 1 + math.sin(t * 2.4) * 0.04
 		for _, rg in rings do
-			rg.a.CFrame = CFrame.new(c) * CFrame.Angles(0, 0, t * rg.speed) * CFrame.Angles(math.rad(90), 0, 0)
+			rg.a.CFrame = CFrame.new(c + Vector3.new(0, 0, 1.6)) * CFrame.Angles(0, 0, t * rg.speed) * CFrame.Angles(math.rad(90), 0, 0)
 			Fx.setRingRadius(rg.a, rg.base * pulse)
 		end
 		for _, s in stones do
@@ -565,6 +560,24 @@ local function setupPortalFx()
 			s.p.CFrame = CFrame.new(c + Vector3.new(math.cos(a) * s.r, math.sin(a) * s.r * 0.85 + 2, math.sin(t + s.a) * 3)) * CFrame.Angles(t, t * 0.7, 0)
 		end
 	end)
+end
+
+-- Libros de hechizos del pasadizo: suben, bajan y giran un poco
+local floating: { [Model]: CFrame } = {}
+local function animateFloating()
+	local t = os.clock()
+	local eye = workspace.CurrentCamera.CFrame.Position
+	for _, m in CollectionService:GetTagged("Floating") do
+		if m:IsA("Model") and m.PrimaryPart and (m.PrimaryPart.Position - eye).Magnitude < 200 then
+			local base = floating[m]
+			if not base then
+				base = m:GetPivot()
+				floating[m] = base
+			end
+			local phase = base.Position.Z * 0.13
+			m:PivotTo(CFrame.new(0, math.sin(t * 1.4 + phase) * 1.1, 0) * (base :: CFrame) * CFrame.Angles(0, math.sin(t * 0.6 + phase) * 0.25, 0))
+		end
+	end
 end
 
 ----------------------------------------------------------------------
@@ -590,9 +603,11 @@ local function setupStalls()
 		task.spawn(function()
 			local counter = st:WaitForChild("Counter", 60) :: BasePart?
 			if counter and not counter:FindFirstChildOfClass("ProximityPrompt") then
-				makePrompt(counter, if kind == "Sell" then "Vender" else "Ver varitas", if kind == "Sell" then "Tienda" else "Varitas", function()
+				local action = if kind == "Sell" then "Vender" elseif kind == "Wand" then "Ver varitas" else "Girar"
+				local object = if kind == "Sell" then "Tienda" elseif kind == "Wand" then "Varitas" else "Ruleta"
+				makePrompt(counter, action, object, function()
 					if onOpen then
-						onOpen(if kind == "Sell" then "Sell" else "Wands")
+						onOpen(if kind == "Sell" then "Sell" elseif kind == "Wand" then "Wands" else "Wheel")
 					end
 				end)
 			end
@@ -747,6 +762,7 @@ function World.init()
 		safe("signs", updateSigns :: any, dt)
 		safe("creatures", updateCreatures, dt)
 		safe("arches", animateArches, dt)
+		safe("books", animateFloating :: any, dt)
 	end)
 	print("[World] listo")
 end
