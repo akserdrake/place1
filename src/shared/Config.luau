@@ -71,12 +71,12 @@ Config.Icons = {
 export type Rarity = { name: string, order: number, color: Color3, income: number }
 
 Config.Rarities = {
-	Comun = { name = "Común", order = 1, color = rgb(180, 190, 200), income = 2 },
-	Rara = { name = "Rara", order = 2, color = rgb(10, 108, 255), income = 10 },
-	Epica = { name = "Épica", order = 3, color = rgb(204, 0, 255), income = 50 },
-	Legendaria = { name = "Legendaria", order = 4, color = rgb(255, 196, 0), income = 250 },
-	Mitica = { name = "Mítica", order = 5, color = rgb(255, 10, 60), income = 1200 },
-	Secreta = { name = "Secreta", order = 6, color = rgb(0, 240, 255), income = 6000 },
+	Comun = { name = "Común", order = 1, color = rgb(180, 190, 200), income = 1 },
+	Rara = { name = "Rara", order = 2, color = rgb(10, 108, 255), income = 3 },
+	Epica = { name = "Épica", order = 3, color = rgb(204, 0, 255), income = 15 },
+	Legendaria = { name = "Legendaria", order = 4, color = rgb(255, 196, 0), income = 120 },
+	Mitica = { name = "Mítica", order = 5, color = rgb(255, 10, 60), income = 1500 },
+	Secreta = { name = "Secreta", order = 6, color = rgb(0, 240, 255), income = 20000 },
 } :: { [string]: Rarity }
 
 Config.RarityOrder = { "Comun", "Rara", "Epica", "Legendaria", "Mitica", "Secreta" }
@@ -182,19 +182,19 @@ export type World = {
 }
 
 Config.Worlds = {
-	{ name = "Bosque Encantado", color = rgb(90, 220, 110), sky = rgb(30, 70, 45), pass = 1, need = 0, hatch = 15,
+	{ name = "Bosque Encantado", color = rgb(90, 220, 110), sky = rgb(30, 70, 45), pass = 1, need = 0, hatch = 45,
 		egg = { rgb(140, 240, 120), rgb(255, 255, 255) }, spawns = { ZorroArcano = 55, ConejoMusgo = 40, BuhoLunar = 5 } },
-	{ name = "Cueva de Cristal", color = rgb(110, 200, 255), sky = rgb(30, 40, 90), pass = 0.55, need = 400, hatch = 40,
+	{ name = "Cueva de Cristal", color = rgb(110, 200, 255), sky = rgb(30, 40, 90), pass = 0.45, need = 2000, hatch = 120,
 		egg = { rgb(110, 220, 255), rgb(180, 100, 255) }, spawns = { AjoloteCristal = 60, BuhoLunar = 30, PinguinoGema = 10 } },
-	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.45, need = 3500, hatch = 90,
+	{ name = "Volcán", color = rgb(255, 100, 30), sky = rgb(70, 20, 10), pass = 0.35, need = 18000, hatch = 300,
 		egg = { rgb(255, 90, 30), rgb(255, 220, 60) }, spawns = { PandaBrasa = 55, PinguinoGema = 35, PatoIgneo = 10 } },
-	{ name = "Abismo", color = rgb(40, 90, 230), sky = rgb(5, 10, 30), pass = 0.38, need = 30000, hatch = 180,
+	{ name = "Abismo", color = rgb(40, 90, 230), sky = rgb(5, 10, 30), pass = 0.27, need = 150000, hatch = 600,
 		egg = { rgb(30, 50, 150), rgb(0, 255, 210) }, spawns = { AjoloteAbisal = 55, PatoIgneo = 38, BuhoSombrio = 7 } },
-	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.32, need = 220000, hatch = 360,
+	{ name = "Reino Celestial", color = rgb(255, 225, 120), sky = rgb(120, 160, 230), pass = 0.21, need = 1200000, hatch = 1200,
 		egg = { rgb(255, 230, 120), rgb(255, 255, 255) }, spawns = { ZorroAstral = 60, ConejoAurora = 32, BuhoSombrio = 8 } },
-	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.26, need = 1500000, hatch = 720,
+	{ name = "Vacío", color = rgb(180, 60, 255), sky = rgb(8, 0, 15), pass = 0.16, need = 10000000, hatch = 2400,
 		egg = { rgb(40, 20, 60), rgb(200, 80, 255) }, spawns = { PandaVacio = 80, PinguinoEterno = 20 } },
-	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.2, need = 8000000, hatch = 1500,
+	{ name = "Origen", color = rgb(255, 255, 255), sky = rgb(255, 240, 200), pass = 0.12, need = 80000000, hatch = 4800,
 		egg = { rgb(255, 255, 255), rgb(255, 60, 220) }, spawns = { PinguinoEterno = 50, PatoPrimordial = 50 } },
 } :: { World }
 
@@ -230,7 +230,7 @@ Config.PowerMeter = {
 -- Recompensa por completar un mundo (descubrir todas sus criaturas)
 Config.WorldReward = {
 	incomeBonus = 0.15, -- +15 % de dinero para siempre por cada mundo completado
-	coins = { 300, 3000, 30000, 300000, 3000000, 30000000, 300000000 },
+	coins = { 500, 4000, 40000, 400000, 4000000, 40000000, 400000000 },
 }
 
 ----------------------------------------------------------------------
@@ -244,10 +244,10 @@ Config.Incubators = { base = 2, max = 8 } -- huevos colocados a la vez en tu rec
 export type Upgrade = { name: string, description: string, icon: string, maxLevel: number, baseCost: number, growth: number }
 
 Config.Upgrades = {
-	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "book", maxLevel = 25, baseCost = 3000, growth = 2.15 },
-	incubator = { name = "Huevos", description = "+1 huevo a la vez en tu recinto", icon = "egg", maxLevel = 6, baseCost = 8000, growth = 4 },
-	warmth = { name = "Calor", description = "Los huevos eclosionan un 10 % antes", icon = "fire", maxLevel = 8, baseCost = 12000, growth = 3 },
-	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "leaf", maxLevel = 5, baseCost = 15000, growth = 3.5 },
+	book = { name = "Lectura", description = "+50 % de maná al leer", icon = "book", maxLevel = 25, baseCost = 12000, growth = 2.4 },
+	incubator = { name = "Huevos", description = "+1 huevo a la vez en tu recinto", icon = "egg", maxLevel = 6, baseCost = 40000, growth = 6 },
+	warmth = { name = "Calor", description = "Los huevos eclosionan un 10 % antes", icon = "fire", maxLevel = 8, baseCost = 60000, growth = 4.5 },
+	pedestal = { name = "Prado", description = "+2 criaturas sueltas que dan dinero", icon = "leaf", maxLevel = 5, baseCost = 90000, growth = 6 },
 } :: { [string]: Upgrade }
 
 Config.UpgradeOrder = { "book", "incubator", "warmth", "pedestal" }
@@ -256,13 +256,13 @@ Config.UpgradeOrder = { "book", "incubator", "warmth", "pedestal" }
 export type Wand = { name: string, luck: number, price: number, color: Color3 }
 Config.Wands = {
 	{ name = "Varita de Roble", luck = 1, price = 0, color = rgb(150, 100, 60) },
-	{ name = "Rama Encantada", luck = 1.25, price = 25000, color = rgb(110, 200, 90) },
-	{ name = "Varita de Cristal", luck = 1.6, price = 400000, color = rgb(120, 210, 255) },
-	{ name = "Varita de Brasa", luck = 2.1, price = 6000000, color = rgb(255, 110, 40) },
-	{ name = "Varita Abisal", luck = 2.8, price = 90000000, color = rgb(40, 110, 230) },
-	{ name = "Varita Celestial", luck = 3.8, price = 1400000000, color = rgb(255, 225, 120) },
-	{ name = "Varita del Vacío", luck = 5.2, price = 22000000000, color = rgb(180, 60, 255) },
-	{ name = "Varita del Origen", luck = 7.5, price = 350000000000, color = rgb(255, 120, 230) },
+	{ name = "Rama Encantada", luck = 1.25, price = 90000, color = rgb(110, 200, 90) },
+	{ name = "Varita de Cristal", luck = 1.6, price = 2000000, color = rgb(120, 210, 255) },
+	{ name = "Varita de Brasa", luck = 2.1, price = 40000000, color = rgb(255, 110, 40) },
+	{ name = "Varita Abisal", luck = 2.8, price = 800000000, color = rgb(40, 110, 230) },
+	{ name = "Varita Celestial", luck = 3.8, price = 16000000000, color = rgb(255, 225, 120) },
+	{ name = "Varita del Vacío", luck = 5.2, price = 300000000000, color = rgb(180, 60, 255) },
+	{ name = "Varita del Origen", luck = 7.5, price = 6000000000000, color = rgb(255, 120, 230) },
 } :: { Wand }
 
 -- Tienda de Robux (los IDs de producto hay que crearlos en Roblox y ponerlos aquí)
@@ -352,7 +352,11 @@ end
 
 function Config.formatNumber(n: number): string
 	n = math.floor(n)
-	if n >= 1e9 then
+	if n >= 1e15 then
+		return string.format("%.1fQa", n / 1e15)
+	elseif n >= 1e12 then
+		return string.format("%.1fT", n / 1e12)
+	elseif n >= 1e9 then
 		return string.format("%.1fB", n / 1e9)
 	elseif n >= 1e6 then
 		return string.format("%.1fM", n / 1e6)
