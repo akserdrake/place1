@@ -25,6 +25,7 @@ local FUNCTIONS = {
 	"EquipBest", -- colocar las mejores criaturas
 	"Charge", -- empezar el medidor de fuerza antes de conjurar
 	"Wand", -- comprar / equipar una varita del catálogo
+	"Spin", -- girar la ruleta
 }
 
 local folder: Folder

@@ -48,6 +48,8 @@ local function onCharge(player: Player)
 	return { t0 = s.chargeT0, period = Config.PowerMeter.period }
 end
 
+local wheelRng = Random.new()
+
 local function meterValue(player: Player): number
 	local s = DataService.session(player)
 	local t0 = s.chargeT0
@@ -89,7 +91,8 @@ local function onConjure(player: Player)
 	-- la fuerza del medidor multiplica la suerte (premia parar arriba del todo)
 	local power = meterValue(player)
 	local meterLuck = 1 + (Config.PowerMeter.maxLuck - 1) * power ^ 3
-	local luck = Config.wandLuck(data.wand) * meterLuck
+	local boost = if os.time() < (data.luckUntil or 0) then 2 else 1
+	local luck = Config.wandLuck(data.wand) * meterLuck * boost
 	local depth = PortalService.rollDepth(data.mana, luck)
 	local id = Luck.creatureFromWorld(depth, luck)
 	local egg = {
@@ -107,6 +110,11 @@ local function onConjure(player: Player)
 	egg.mut, mutP = Luck.mutation(luck)
 	table.insert(data.eggs, egg)
 	data.totalConjured += 1
+	-- premio extra rarísimo: una tirada de ruleta (probabilidad fija, no mira la suerte ni el maná)
+	local wonSpin = wheelRng:NextNumber() < Config.Wheel.chancePerConjure
+	if wonSpin then
+		data.spins += 1
+	end
 	local record = depth > data.bestWorld
 	if record then
 		data.bestWorld = depth
@@ -141,7 +149,7 @@ local function onConjure(player: Player)
 		onEggAdded(player)
 	end
 	local rarity = Config.Creatures[id].rarity
-	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds, size = egg.size, mut = egg.mut, uid = egg.uid, power = power, perfect = power >= Config.PowerMeter.perfect }
+	return { ok = true, depth = depth, record = record, chances = chances, rarity = rarity, shiny = egg.shiny, odds = odds, size = egg.size, mut = egg.mut, uid = egg.uid, power = power, perfect = power >= Config.PowerMeter.perfect, wheel = wonSpin }
 end
 
 function PortalService.setEggCallback(fn: (Player) -> ())

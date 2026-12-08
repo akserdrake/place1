@@ -30,6 +30,8 @@ export type Data = {
 	claimed: { [string]: boolean }, -- mundos completados (recompensa cobrada)
 	wand: number, -- varita equipada (índice en Config.Wands)
 	wands: { [string]: boolean }, -- varitas compradas
+	spins: number, -- tiradas de ruleta guardadas
+	luckUntil: number, -- os.time() hasta el que dura la suerte x2 de la ruleta
 }
 
 local DataService = {}
@@ -58,6 +60,8 @@ local function defaultData(): Data
 		claimed = {},
 		wand = 1,
 		wands = { ["1"] = true },
+		spins = 0,
+		luckUntil = 0,
 	}
 end
 
@@ -222,6 +226,8 @@ function DataService.push(player: Player)
 		claimed = data.claimed,
 		wand = data.wand,
 		wands = data.wands,
+		spins = data.spins,
+		luckUntil = data.luckUntil,
 		worldBonus = DataService.worldBonus(data),
 		bagEggs = Config.EggBag,
 	})

@@ -1584,6 +1584,12 @@ local function conjure()
 		fireCast()
 		run(result)
 		endCast()
+		if result.wheel then
+			Sounds.play("excellent", 0.9)
+			if onToast then
+				onToast("¡Además te ha tocado una tirada de RULETA!", Color3.fromRGB(255, 220, 60), "wheel")
+			end
+		end
 	else
 		meterGui.Visible = false
 		endCast()

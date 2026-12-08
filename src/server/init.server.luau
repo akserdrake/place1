@@ -11,6 +11,7 @@ local DataService = require(script.DataService)
 local PortalService = require(script.PortalService)
 local LibraryService = require(script.LibraryService)
 local SanctuaryService = require(script.SanctuaryService)
+local WheelService = require(script.WheelService)
 
 local built = MapBuilder.build()
 
@@ -19,6 +20,7 @@ PortalService.init()
 LibraryService.init()
 SanctuaryService.init(built.plots)
 PortalService.setEggCallback(SanctuaryService.refreshEggs)
+WheelService.init()
 
 print("[Portales] Servidor listo")
 
@@ -44,6 +46,8 @@ if game:GetService("RunService"):IsStudio() then
 			table.insert(data.creatures, { uid = DataService.newUid(data), id = a, shiny = b == true, size = c, mut = d, placed = false })
 		elseif kind == "stored" then
 			data.stored = a
+		elseif kind == "spins" then
+			data.spins = a
 		end
 		DataService.push(player)
 		SanctuaryService.refreshDisplay(player)

@@ -265,6 +265,64 @@ Config.Wands = {
 	{ name = "Varita del Origen", luck = 7.5, price = 6000000000000, color = rgb(255, 120, 230) },
 } :: { Wand }
 
+-- RULETA: al conjurar, además del huevo, hay una probabilidad MUY baja de ganar una tirada.
+-- No depende de la suerte (ni de la comprada) ni del maná. Lo que sí depende del maná es lo
+-- que dan los premios (Config.wheelTier).
+export type Prize = { key: string, name: string, weight: number }
+Config.Wheel = {
+	chancePerConjure = 1 / 150,
+	image = "rbxassetid://82161366656253",
+	pointer = "rbxassetid://96928329006723",
+	-- en el orden en que están dibujados, en sentido horario desde arriba
+	prizes = {
+		{ key = "jackpot", name = "Jackpot", weight = 2 },
+		{ key = "coins", name = "Monedas", weight = 25 },
+		{ key = "luck", name = "Suerte x2", weight = 12 },
+		{ key = "treasure", name = "Tesoro", weight = 8 },
+		{ key = "potion", name = "Poción", weight = 20 },
+		{ key = "piggy", name = "Hucha", weight = 18 },
+		{ key = "pet", name = "Mascota", weight = 12 },
+		{ key = "egg", name = "Huevo", weight = 3 },
+	} :: { Prize },
+	coinBase = { 400, 4000, 40000, 400000, 4000000, 40000000, 400000000 },
+	coinMult = { coins = 1, piggy = 3, treasure = 8, jackpot = 40 },
+	luckSeconds = 600,
+	-- tiradas de pago (hay que crear los productos en Roblox)
+	buy = { { spins = 5, robux = 99, productId = 0 }, { spins = 10, robux = 179, productId = 0 } },
+}
+
+-- Nivel de premios según el maná: el mundo más lejano para el que ya tienes fuerza
+function Config.wheelTier(mana: number): number
+	local t = 1
+	for i, w in Config.Worlds do
+		if mana >= w.need then
+			t = i
+		end
+	end
+	return t
+end
+
+-- Qué da exactamente un premio con ese maná (texto para enseñar)
+function Config.prizeText(key: string, mana: number): string
+	local t = Config.wheelTier(mana)
+	local mult = (Config.Wheel.coinMult :: any)[key]
+	if mult then
+		return "$" .. Config.formatNumber(Config.Wheel.coinBase[t] * mult)
+	elseif key == "luck" then
+		return "10 minutos"
+	elseif key == "potion" then
+		return "+" .. Config.formatNumber(Config.potionMana(mana)) .. " maná"
+	elseif key == "pet" then
+		return Config.Worlds[t].name
+	end
+	return Config.Worlds[math.min(#Config.Worlds, t + 1)].name
+end
+
+function Config.potionMana(mana: number): number
+	local t = Config.wheelTier(mana)
+	return math.floor(Config.Worlds[math.min(#Config.Worlds, t + 1)].need * 0.15)
+end
+
 -- Tienda de Robux (los IDs de producto hay que crearlos en Roblox y ponerlos aquí)
 Config.RobuxShop = {
 	{ name = "Dinero x2", description = "Doble de dinero para siempre", icon = "piggy", robux = 299, productId = 0, gamepass = true },

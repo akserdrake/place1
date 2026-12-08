@@ -22,6 +22,7 @@ local Sounds = require(script.Parent.Sounds)
 local Kit = require(script.Parent.Kit)
 local Backpack = require(script.Parent.Backpack)
 local Bubbles = require(script.Parent.Bubbles)
+local Wheel = require(script.Parent.Wheel)
 
 local new, corner, stroke, text, COL, fmt = Kit.new, Kit.corner, Kit.stroke, Kit.text, Kit.COL, Kit.fmt
 local WHITE, BLACK = Kit.WHITE, Kit.BLACK
@@ -70,6 +71,7 @@ local screens: { [string]: ScreenGui } = {}
 
 local function openScreen(name: string)
 	Backpack.close()
+	Wheel.close()
 	for n, g in screens do
 		g.Enabled = n == name and not g.Enabled
 	end
@@ -365,7 +367,11 @@ local function buildWindows()
 				rebuildUpgrade()
 			end
 		end
-		if screens[kind] and not screens[kind].Enabled then
+		if kind == "Wheel" then
+			closeScreens()
+			Backpack.close()
+			Wheel.open()
+		elseif screens[kind] and not screens[kind].Enabled then
 			openScreen(kind)
 		end
 	end)
@@ -388,6 +394,7 @@ local coinsLabel: TextLabel
 local coinsSub: TextLabel
 local eggBadge: TextLabel
 local petBadge: TextLabel
+local spinBadge: TextLabel
 local hintLabel: TextLabel
 
 local function leftButton(parent: Instance, y: number, iconKey: string, label: string, color: Color3, fn: () -> ())
@@ -436,10 +443,10 @@ local function buildHud()
 		closeScreens()
 		Backpack.side("pets")
 	end)
-	rightButton(right, 140, "wheel", hex("3d6fd6"), function()
-		if screens.Wheel then
-			openScreen("Wheel")
-		end
+	spinBadge = rightButton(right, 140, "wheel", hex("3d6fd6"), function()
+		closeScreens()
+		Backpack.close()
+		Wheel.toggle()
 	end)
 
 	local stats = new("Frame", { Name = "Stats", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 14, 1, -12), Size = UDim2.fromOffset(260, 104) }, hud)
@@ -595,6 +602,8 @@ local function update(dt: number)
 	eggBadge.Text = if readyE > 0 then readyE .. "!" elseif placedE > 0 then tostring(placedE) else ""
 	petBadge.Text = if activeP > 0 then tostring(activeP) else ""
 	Backpack.update()
+	local spins = (data and data.spins) or 0
+	spinBadge.Text = if spins > 0 then tostring(spins) else ""
 
 	local char = player.Character
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -669,6 +678,7 @@ function UI.init()
 	Backpack.init(UI.toast)
 	buildAction()
 	Bubbles.init()
+	Wheel.init(UI.toast)
 	buildWindows()
 	buildGuide()
 	Remotes.event("Reward").OnClientEvent:Connect(function(r)
