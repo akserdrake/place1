@@ -61,6 +61,8 @@ Config.Icons = {
 	robux = "rbxassetid://80348396109937",
 	trophy = "rbxassetid://85000242911549",
 	lock = "rbxassetid://111344317318647",
+	backpack = "rbxassetid://133103590404881",
+	wheel = "rbxassetid://98972106061068",
 }
 
 ----------------------------------------------------------------------
@@ -204,15 +206,13 @@ Config.MaxPass = 0.85
 Config.Book = {
 	range = 14, -- distancia máxima al atril para seguir leyendo
 	perSecond = 1, -- maná por segundo leyendo (nivel 0)
-	perLevel = 0.5, -- +50 % por nivel del Grimorio
-	-- Multiplicadores: mientras lees aparecen burbujas (x1.25, x1.5, x2, x3); al tocarlas el maná
-	-- por segundo se multiplica (se acumulan) hasta un máximo, y poco a poco vuelve a x1.
-	bubbleEvery = { 2.2, 3.6 }, -- segundos entre burbujas
-	bubbleLife = 3.2, -- segundos que dura una burbuja antes de desaparecer
-	bubbles = { { mult = 1.25, weight = 50 }, { mult = 1.5, weight = 30 }, { mult = 2, weight = 14 }, { mult = 3, weight = 6 } },
-	maxMult = 15, -- tope del multiplicador
-	holdSeconds = 6, -- tiempo que se mantiene el multiplicador tras la última burbuja
-	decayPerSecond = 0.35, -- luego cae un 35 % por segundo hacia x1
+	perLevel = 0.5, -- +50 % por nivel de lectura
+	-- De vez en cuando sale una burbuja: x2 casi siempre, x3 rara. Al reventarla el maná va
+	-- multiplicado unos segundos (no se acumulan).
+	bubbleEvery = { 9, 16 }, -- segundos entre burbujas
+	bubbleLife = 5, -- segundos que dura la burbuja si no la tocas
+	bubbles = { { mult = 2, weight = 86 }, { mult = 3, weight = 14 } },
+	boostSeconds = 5, -- lo que dura el multiplicador
 }
 
 Config.ConjureCooldown = 1.5

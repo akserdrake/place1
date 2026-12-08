@@ -60,7 +60,7 @@ local function setReading(player: Player, on: boolean)
 	local s = DataService.session(player)
 	s.reading = on
 	s.bubbles = {}
-	s.nextBubble = os.clock() + 1.2
+	s.nextBubble = os.clock() + 3.5
 	if not on then
 		setMult(player, s, 1)
 	end
@@ -115,10 +115,12 @@ local function onPop(player: Player, id: any)
 		return { ok = false }
 	end
 	s.bubbles[id] = nil
-	local m = math.min(Config.Book.maxMult, (s.mult or 1) * b.mult)
+	-- no se acumulan: se queda el mayor y el reloj vuelve a empezar
+	local m = if os.clock() < (s.holdUntil or 0) then math.max(s.mult or 1, b.mult) else b.mult
 	setMult(player, s, m)
-	s.holdUntil = os.clock() + Config.Book.holdSeconds
-	return { ok = true, mult = m, capped = m >= Config.Book.maxMult }
+	s.holdUntil = os.clock() + Config.Book.boostSeconds
+	player:SetAttribute("ManaBoostEnd", workspace:GetServerTimeNow() + Config.Book.boostSeconds)
+	return { ok = true, mult = m }
 end
 
 function LibraryService.init()
@@ -154,13 +156,10 @@ function LibraryService.init()
 				end
 				if s.reading and data then
 					if inRange(player) then
-						-- el multiplicador cae hacia x1 cuando pasa el tiempo de mantener
+						-- el multiplicador se acaba de golpe a los pocos segundos
 						local m = s.mult or 1
 						if m > 1 and now > (s.holdUntil or 0) then
-							m = math.max(1, 1 + (m - 1) * (1 - Config.Book.decayPerSecond * TICK))
-							if m < 1.02 then
-								m = 1
-							end
+							m = 1
 							setMult(player, s, m)
 						end
 						data.mana += Config.manaRate(data.upgrades.book) * m * TICK
